@@ -13,8 +13,8 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ServicioDocente } from './docente.servicio';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 import { RegistrarCalificacionDto } from '../materias-impartidas/dto/registrar-calificacion.dto';
+import { RegistrarNotaDefinitivaDto } from './dto/registrar-nota-definitiva.dto';
 
 /**
  * Interfaz del docente. Todas las rutas se resuelven con el usuario del
@@ -24,7 +24,6 @@ import { RegistrarCalificacionDto } from '../materias-impartidas/dto/registrar-c
 @ApiTags('Docente')
 @Controller('docente')
 @UseGuards(GuardaJwt, GuardaRoles)
-@Roles('docente')
 @ApiBearerAuth()
 export class ControladorDocente {
   constructor(private readonly servicio: ServicioDocente) {}
@@ -79,6 +78,23 @@ export class ControladorDocente {
       peticion.user.id,
       id,
       dto,
+    );
+  }
+
+  /** Registra la nota definitiva de un estudiante en una de sus materias. */
+  @Post('materias/:materiaImpartidaId/estudiantes/:estudianteId/nota-definitiva')
+  registrarNotaDefinitiva(
+    @Request() peticion,
+    @Param('materiaImpartidaId', ParseIntPipe) materiaImpartidaId: number,
+    @Param('estudianteId', ParseIntPipe) estudianteId: number,
+    @Body() dto: RegistrarNotaDefinitivaDto,
+  ) {
+    return this.servicio.registrarNotaDefinitiva(
+      peticion.user.id,
+      materiaImpartidaId,
+      estudianteId,
+      dto.notaDefinitiva,
+      dto.motivo ?? null,
     );
   }
 }

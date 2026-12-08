@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
+import { generarContrasenaTemporal } from './comun/contrasenas';
 
 const fuenteDatos = new DataSource({
   type: 'postgres',
@@ -28,8 +29,6 @@ async function generarUsuariosParaDatosExistentes() {
   await ejecutorConsultas.startTransaction();
 
   try {
-    const anioActual = new Date().getFullYear().toString();
-
     const mapaCargoRol: Record<string, string> = {
       docente: 'docente',
       secretaria: 'secretaria',
@@ -64,7 +63,7 @@ async function generarUsuariosParaDatosExistentes() {
         estudiantesConUsuario++;
       } else {
         const nombreUsuario = `est_${estudiante.codigo_inscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
-        const contrasena = `${estudiante.ci}-${anioActual}`;
+        const contrasena = generarContrasenaTemporal();
         const hashContrasena = await bcrypt.hash(contrasena, 10);
 
         await ejecutorConsultas.query(
@@ -114,7 +113,7 @@ async function generarUsuariosParaDatosExistentes() {
         personalConUsuario++;
       } else {
         const nombreUsuario = `doc_${empleado.ci.replace(/[^a-zA-Z0-9]/g, '')}`;
-        const contrasena = `${empleado.ci}-${anioActual}`;
+        const contrasena = generarContrasenaTemporal();
         const hashContrasena = await bcrypt.hash(contrasena, 10);
 
         await ejecutorConsultas.query(

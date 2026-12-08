@@ -26,7 +26,9 @@ import {
   Calificacion,
   EstadoRegistroNota,
   EstadoCalificacion2T,
+  EstadoCalificacionDefinitivo,
   EstadoRevisionCalificacion,
+  MetodoPromedio,
 } from '../../entidades/calificacion.entidad';
 import { AuditoriaCalificacion } from '../../entidades/auditoria-calificacion.entidad';
 import {
@@ -40,7 +42,10 @@ import { Materia } from '../../entidades/materia.entidad';
 import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
 import { Personal, EstadoPersonal } from '../../entidades/personal.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
-import { ServicioCalculoAcademico } from './calculo-academico.servicio';
+import {
+  ServicioCalculoAcademico,
+  NOTA_APROBACION,
+} from './calculo-academico.servicio';
 import { CrearMateriaImpartidaDto } from './dto/crear-materia-impartida.dto';
 import { GenerarMateriasImpartidasDto } from './dto/generar-materias-impartidas.dto';
 import { AsignarDocenteDto } from './dto/asignar-docente.dto';
@@ -746,6 +751,88 @@ export class ServicioMateriasImpartidas {
     await this.registrarAuditoria(id, anterior, guardada, dto.motivo || null, usuarioId, esNueva);
 
     if (libro.estado === EstadoLibro.BORRADOR || libro.estado === EstadoLibro.REABIERTO) {
+      libro.estado = EstadoLibro.EN_REGISTRO;
+      await this.repositorioLibro.save(libro);
+    }
+
+    return guardada;
+  }
+
+  /**
+   * Fija manualmente la nota definitiva de una inscripción.
+   *
+   * A diferencia del cálculo automático, el resultado lo decide el docente.
+   * Se conserva el promedio semestral (`promedioFinal`) y solo se actualiza
+   * el resultado definitivo, con las mismas validaciones y auditoría que el
+   * resto del libro.
+   */
+  async registrarNotaDefinitivaManual(
+    materiaImpartidaId: number,
+    inscripcionMateriaId: number,
+    nota: number,
+    usuarioId: number | null,
+    motivo: string | null = null,
+  ): Promise<Calificacion> {
+    if (!Number.isInteger(nota) || nota < 0 || nota > 100) {
+      throw new BadRequestException(
+        'La nota definitiva debe ser un número entero entre 0 y 100',
+      );
+    }
+
+    const libro = await this.asegurarLibro(materiaImpartidaId);
+    if (libro.estado === EstadoLibro.CERRADO) {
+      throw new BadRequestException(
+        'El libro está cerrado; reábralo con autorización para modificar notas',
+      );
+    }
+
+    const inscripcion = await this.repositorioInscripcionMateria.findOne({
+      where: { id: inscripcionMateriaId, materiaImpartidaId },
+    });
+    if (!inscripcion) {
+      throw new NotFoundException(
+        'La inscripción indicada no pertenece a esta materia impartida',
+      );
+    }
+
+    let calificacion = await this.repositorioCalificacion.findOne({
+      where: { inscripcionMateriaId: inscripcion.id },
+    });
+    const esNueva = !calificacion;
+    if (!calificacion) {
+      calificacion = this.repositorioCalificacion.create({
+        inscripcionMateriaId: inscripcion.id,
+        estadoRevision: EstadoRevisionCalificacion.EN_REGISTRO,
+        creadoPorId: usuarioId ?? null,
+      });
+    }
+    const anterior = { ...calificacion };
+
+    calificacion.notaDefinitiva = nota;
+    calificacion.estadoDefinitivo =
+      nota >= NOTA_APROBACION
+        ? EstadoCalificacionDefinitivo.APROBADO
+        : EstadoCalificacionDefinitivo.REPROBADO;
+    calificacion.promedioMetodo = MetodoPromedio.DEFINITIVO;
+    calificacion.estadoRevision = EstadoRevisionCalificacion.EN_REGISTRO;
+    calificacion.registradoPor = usuarioId ?? calificacion.registradoPor;
+    calificacion.modificadoPorId = usuarioId ?? null;
+
+    const guardada = await this.repositorioCalificacion.save(calificacion);
+
+    await this.registrarAuditoria(
+      materiaImpartidaId,
+      anterior,
+      guardada,
+      motivo,
+      usuarioId,
+      esNueva,
+    );
+
+    if (
+      libro.estado === EstadoLibro.BORRADOR ||
+      libro.estado === EstadoLibro.REABIERTO
+    ) {
       libro.estado = EstadoLibro.EN_REGISTRO;
       await this.repositorioLibro.save(libro);
     }

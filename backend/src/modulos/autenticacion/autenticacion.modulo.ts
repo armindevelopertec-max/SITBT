@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ControladorAutenticacion } from './autenticacion.controlador';
 import { AutenticacionServicio } from './autenticacion.servicio';
 import { EstrategiaJwt } from './estrategia-jwt';
@@ -17,12 +18,22 @@ import { Permiso } from '../../entidades/permiso.entidad';
   imports: [
     TypeOrmModule.forFeature([Usuario, Persona, UsuarioRol, Rol, Permiso]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (servicioConfiguracion: ConfigService) => ({
-        secret: servicioConfiguracion.get('JWT_SECRET', 'sitbt_secret_key_2024'),
-        signOptions: { expiresIn: '24h' },
-      }),
+      useFactory: (servicioConfiguracion: ConfigService) => {
+        const secretoJwt = servicioConfiguracion.get<string>('JWT_SECRET');
+        if (!secretoJwt) {
+          throw new Error(
+            'Falta la variable de entorno JWT_SECRET. ' +
+              'Configúrala antes de iniciar la aplicación.',
+          );
+        }
+        return {
+          secret: secretoJwt,
+          signOptions: { expiresIn: '24h' },
+        };
+      },
       inject: [ConfigService],
     }),
   ],

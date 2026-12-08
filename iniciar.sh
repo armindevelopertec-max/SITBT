@@ -250,7 +250,8 @@ liberar_puertos_dev() {
   # Primero, barrido de procesos Next huérfanos (pueden estar en 3001, 3002, ...)
   matar_huerfanos_next
   liberar_puerto 4000  # NestJS backend
-  liberar_puerto 3000  # Next.js frontend
+  liberar_puerto 3000  # Next.js portal privado
+  liberar_puerto 3001  # Next.js sitio público
 }
 
 # -------- Espera activa al healthcheck -----------------------------------------
@@ -281,13 +282,13 @@ start_dev() {
   title "[DESARROLLO] Iniciando servicios"
   log ""
 
-  local paso=1 total=6
+  local paso=1 total=7
 
   paso "$paso/$total" "Levantando DB, Redis y MinIO en Docker..."
   ((paso++))
   # Apagamos contenedores productivos que ocupan puertos 3000/4000/80 para
   # dejar lugar al backend/frontend (npm) y opcionalmente a Caddy (dev).
-  dc stop backend frontend caddy 2>/dev/null || true
+  dc stop backend frontend-panel frontend-public caddy 2>/dev/null || true
   # Además, matamos procesos nativos (npm/node) que hayan podido quedar
   # enganchados a 3000/4000 desde una sesión anterior. Sin esto, 'nest start
   # --watch' entra en bucle con 'EADDRINUSE' al levantar el backend.
@@ -331,10 +332,15 @@ start_dev() {
     npm run start:dev" &
   BACKEND_PID=$!
 
-  paso "$paso/$total" "Iniciando frontend Next.js (puerto 3000)..."
+  paso "$paso/$total" "Iniciando portal privado Next.js (puerto 3000)..."
   ((paso++))
-  bash -c "cd frontend && npm run dev" &
+  bash -c "cd frontend-panel && npm run dev" &
   FRONTEND_PID=$!
+
+  paso "$paso/$total" "Iniciando sitio público Next.js (puerto 3001)..."
+  ((paso++))
+  bash -c "cd frontend-public && npm run dev" &
+  FRONTEND_PUBLIC_PID=$!
 
   # Caddy opcional en dev (necesita puerto 80 libre)
   if [[ $WITH_CADDY -eq 1 ]]; then
@@ -355,13 +361,14 @@ trap_dev() {
 
   log ""
   log "${C_BOLD}${C_GREEN}=== Sistema iniciado en DESARROLLO ===${C_RESET}"
-  log "  Frontend:    ${C_CYAN}http://localhost:3000${C_RESET}"
-  log "  Backend API: ${C_CYAN}http://localhost:4000${C_RESET}"
-  log "  Swagger:     ${C_CYAN}http://localhost:4000/api/documentacion${C_RESET}"
-  log "  MinIO:       ${C_CYAN}http://localhost:9011${C_RESET}"
-  log "  pgAdmin:     ${C_CYAN}http://localhost:5050${C_RESET}"
+  log "  Sitio público:  ${C_CYAN}http://localhost:3001${C_RESET}"
+  log "  Portal privado: ${C_CYAN}http://localhost:3000${C_RESET}"
+  log "  Backend API:    ${C_CYAN}http://localhost:4000${C_RESET}"
+  log "  Swagger:        ${C_CYAN}http://localhost:4000/api/documentacion${C_RESET}"
+  log "  MinIO:          ${C_CYAN}http://localhost:9011${C_RESET}"
+  log "  pgAdmin:        ${C_CYAN}http://localhost:5050${C_RESET}"
   if [[ $WITH_CADDY -eq 1 ]]; then
-    log "  Caddy (80):  ${C_CYAN}http://localhost${C_RESET}"
+    log "  Caddy (80):     ${C_CYAN}http://localhost${C_RESET} (público) / ${C_CYAN}http://panel.localhost${C_RESET} (portal)"
   fi
   log ""
   log "  ${C_BOLD}Credenciales${C_RESET}"
@@ -379,8 +386,8 @@ on_exit_dev() {
   [[ -n "${_SALIENDO:-}" ]] && return 0
   _SALIENDO=1
   echo
-  info "Deteniendo backend/frontend nativos..."
-  for pid in "${BACKEND_PID:-}" "${FRONTEND_PID:-}"; do
+  info "Deteniendo backend/frontends nativos..."
+  for pid in "${BACKEND_PID:-}" "${FRONTEND_PID:-}" "${FRONTEND_PUBLIC_PID:-}"; do
     [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
@@ -388,6 +395,7 @@ on_exit_dev() {
   # los liberamos por puerto para evitar 'EADDRINUSE' en el próximo arranque.
   liberar_puerto 4000
   liberar_puerto 3000
+  liberar_puerto 3001
   info "Apagando contenedores docker (sin -v para no perder datos)..."
   dc down >/dev/null 2>&1 || true
   ok "SITBT detenido. Para volver a producción: ./iniciar.sh prod"
@@ -412,7 +420,7 @@ start_prod() {
   dc up -d
 
   # Espera activa (no bloqueante si algún servicio estuviera lento)
-  for s in postgres redis minio backend frontend caddy; do
+  for s in postgres redis minio backend frontend-panel frontend-public caddy; do
     if dc ps --services | grep -q "^$s$"; then
       esperar_servicio "$s" 60
     fi
@@ -421,6 +429,7 @@ start_prod() {
   log ""
   log "${C_BOLD}${C_GREEN}=== Sistema iniciado en PRODUCCIÓN ===${C_RESET}"
   log "  Sitio web:  ${C_CYAN}http://localhost${C_RESET}"
+  log "  Portal:     ${C_CYAN}http://panel.localhost${C_RESET}"
   log "  Swagger:    ${C_CYAN}http://localhost/api/documentacion${C_RESET}"
   log "  (HTTPS automático al configurar dominio en Caddyfile)"
   log ""

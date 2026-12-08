@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
 import * as fs from 'fs';
 import * as path from 'path';
+import { generarContrasenaTemporal } from './comun/contrasenas';
 
 const fuenteDatos = new DataSource({
   type: 'postgres',
@@ -295,7 +296,7 @@ async function sembrarEstudiantes() {
           [idPersona]
         );
         const nombreUsuario = `est_${String(codigoEstudiante[0].codigo_inscripcion).replace(/[^a-zA-Z0-9]/g, '_')}`;
-        const contrasena = `${ci}-${GESTION}`;
+        const contrasena = generarContrasenaTemporal();
         const hash = await bcrypt.hash(contrasena, 10);
         const insertado: any[] = await ejecutor.query(
           `INSERT INTO usuarios ("personaId", nombre_usuario, contrasena_hash, estado)
@@ -330,7 +331,7 @@ async function sembrarEstudiantes() {
     console.log(`Usuarios creados:    ${usuariosCreados}`);
     console.log(`Omitidos (sin carrera o plan): ${omitidos}`);
     console.log(`Ya existentes (no contados): ${ya_existentes}`);
-    console.log(`Acceso estudiantes: usuario est_<codigo> / contraseña <CI>-${GESTION}`);
+    console.log('Acceso estudiantes: usuario est_<codigo> / contraseña temporal aleatoria (ver salida arriba)');
     if (idRolEstudiante === null) {
       console.log("Roles asignados: ninguno (falta crear el rol 'estudiante' desde /roles)");
     } else {

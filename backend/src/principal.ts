@@ -1,16 +1,32 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, BadRequestException } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ModuloAplicacion } from './aplicacion.modulo';
 import { FiltroExcepcionesEspanol } from './comun/filtro-excepciones-espanol';
 
 async function iniciar() {
-  const aplicacion = await NestFactory.create(ModuloAplicacion);
+  const aplicacion = await NestFactory.create<NestExpressApplication>(ModuloAplicacion);
 
-  const urlFrontend = process.env.FRONTEND_URL || 'http://localhost:3000';
+  // Caddy envía X-Forwarded-For: confiar en un salto para que el rate limit
+  // use la IP real del cliente y no la del proxy.
+  aplicacion.set('trust proxy', 1);
+
+  // Orígenes permitidos: portal privado, sitio público y desarrollo local.
+  // Se aceptan listas separadas por comas en las variables de entorno.
+  const origenesPermitidos = [
+    process.env.FRONTEND_URL,
+    process.env.FRONTEND_URL_PUBLICO,
+    'http://localhost:3000',
+    'http://localhost:3001',
+  ]
+    .filter((url): url is string => Boolean(url))
+    .flatMap((url) => url.split(','))
+    .map((url) => url.trim())
+    .filter(Boolean);
 
   aplicacion.enableCors({
-    origin: [urlFrontend, 'http://localhost:3000', 'http://localhost:3001'],
+    origin: [...new Set(origenesPermitidos)],
     credentials: true,
   });
 

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
+import { generarContrasenaTemporal } from './comun/contrasenas';
 
 /**
  * Semilla de docentes.
@@ -10,7 +11,8 @@ import * as bcrypt from 'bcrypt';
  * personal 3 a 8). No inserta estudiantes ni otras personas.
  *
  * También crea el usuario de cada docente con el mismo formato que usa el
- * alta de personal desde la aplicación: `doc_<CI>` / `<CI>-<año actual>`.
+ * alta de personal desde la aplicación: `doc_<CI>` y una contraseña temporal
+ * aleatoria que se imprime una sola vez en la salida del script.
  *
  * El rol `docente` no se crea aquí. Si ya existe y está activo se asigna
  * automáticamente; si no, los usuarios quedan sin rol para que el
@@ -140,7 +142,7 @@ async function sembrarDocentes() {
         idUsuario = usuarioExistente[0].id;
       } else {
         const nombreUsuario = `doc_${docente.ci.replace(/[^a-zA-Z0-9]/g, '')}`;
-        const contrasena = `${docente.ci}-${anioActual}`;
+        const contrasena = generarContrasenaTemporal();
         const hashContrasena = await bcrypt.hash(contrasena, 10);
         const usuarioInsertado: any[] = await ejecutorConsultas.query(
           `INSERT INTO usuarios ("personaId", nombre_usuario, contrasena_hash, estado)
@@ -172,7 +174,7 @@ async function sembrarDocentes() {
     console.log('\n=== Resumen ===');
     console.log(`Docentes creados: ${creados}`);
     console.log(`Docentes ya existentes: ${existentes}`);
-    console.log(`Acceso de docentes: usuario doc_<CI> / contraseña <CI>-${anioActual}`);
+    console.log('Acceso de docentes: usuario doc_<CI> / contraseña temporal aleatoria (ver salida arriba)');
     if (idRolDocente === null) {
       console.log("Roles asignados: ninguno (falta crear el rol 'docente' desde /roles)");
     } else {

@@ -4,7 +4,7 @@ services:
     container_name: sitbt_postgres
     environment:
       POSTGRES_USER: sitbt
-      POSTGRES_PASSWORD: sitbt_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
       POSTGRES_DB: sitbt_db
       PGTZ: America/La_Paz
     ports:
@@ -38,8 +38,8 @@ services:
     image: quay.io/minio/minio:latest
     container_name: sitbt_minio
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin123
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Define MINIO_ROOT_USER en el archivo .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Define MINIO_ROOT_PASSWORD en el archivo .env}
     ports:
       - "9010:9000"
       - "9011:9001"
@@ -59,8 +59,8 @@ services:
     container_name: sitbt_pgadmin
     restart: unless-stopped
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@sitbt.com
-      PGADMIN_DEFAULT_PASSWORD: sitbt_pgadmin_2026
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?Define PGADMIN_DEFAULT_EMAIL en el archivo .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Define PGADMIN_DEFAULT_PASSWORD en el archivo .env}
     ports:
       - "127.0.0.1:5050:80"
     volumes:
@@ -78,18 +78,21 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USERNAME: sitbt
-      DB_PASSWORD: sitbt_password
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
       DB_DATABASE: sitbt_db
-      DB_LOGGING: "true"
-      JWT_SECRET: sitbt_jwt_secret_key_2024_boliviana_tecnologia
+      DB_LOGGING: ${DB_LOGGING:-false}
+      DB_SYNC: ${DB_SYNC:-false}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en el archivo .env}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin123
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?Define MINIO_ROOT_USER en el archivo .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Define MINIO_ROOT_PASSWORD en el archivo .env}
       MINIO_BUCKET: sitbt-files
-      FRONTEND_URL: http://localhost
+      ASISTENCIAS_CLAVE_DISPOSITIVO: ${ASISTENCIAS_CLAVE_DISPOSITIVO:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      FRONTEND_URL_PUBLICO: ${FRONTEND_URL_PUBLICO:-http://localhost}
     networks:
       - sitbt_network
     depends_on:
@@ -100,14 +103,33 @@ services:
       minio:
         condition: service_healthy
 
-  frontend:
+  frontend-panel:
     build:
-      context: ./frontend
+      context: ./frontend-panel
       dockerfile: Dockerfile
-    container_name: sitbt_frontend
+      args:
+        NEXT_PUBLIC_URL_PUBLICO: ${NEXT_PUBLIC_URL_PUBLICO:-http://localhost}
+    container_name: sitbt_frontend_panel
     environment:
       BACKEND_URL: http://backend:4000
       NEXT_PUBLIC_API_BASE: ""
+      NEXT_PUBLIC_URL_PUBLICO: ${NEXT_PUBLIC_URL_PUBLICO:-http://localhost}
+    networks:
+      - sitbt_network
+    depends_on:
+      - backend
+
+  frontend-public:
+    build:
+      context: ./frontend-public
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_URL_PANEL: ${NEXT_PUBLIC_URL_PANEL:-http://panel.localhost}
+    container_name: sitbt_frontend_public
+    environment:
+      BACKEND_URL: http://backend:4000
+      NEXT_PUBLIC_API_BASE: ""
+      NEXT_PUBLIC_URL_PANEL: ${NEXT_PUBLIC_URL_PANEL:-http://panel.localhost}
     networks:
       - sitbt_network
     depends_on:
@@ -124,7 +146,8 @@ services:
     networks:
       - sitbt_network
     depends_on:
-      - frontend
+      - frontend-panel
+      - frontend-public
       - backend
 
 networks:

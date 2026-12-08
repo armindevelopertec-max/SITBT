@@ -22,6 +22,7 @@ export enum EstadoRegistroNota {
 export enum MetodoPromedio {
   CALCULADO = 'calculado',
   MANUAL = 'manual',
+  DEFINITIVO = 'definitivo',
 }
 
 /** Resultado del semestre regular (antes de 2T). */

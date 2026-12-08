@@ -7,6 +7,7 @@ import { In, Repository } from 'typeorm';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { EstadoRol } from '../../entidades/rol.entidad';
 import { EstadoPermiso, Permiso } from '../../entidades/permiso.entidad';
+import { extraerTokenDeCookie } from './cookie-sesion';
 
 @Injectable()
 export class EstrategiaJwt extends PassportStrategy(Strategy) {
@@ -17,10 +18,21 @@ export class EstrategiaJwt extends PassportStrategy(Strategy) {
     @InjectRepository(Permiso)
     private repositorioPermiso: Repository<Permiso>,
   ) {
+    const secretoJwt = servicioConfiguracion.get<string>('JWT_SECRET');
+    if (!secretoJwt) {
+      throw new Error(
+        'Falta la variable de entorno JWT_SECRET. ' +
+          'Configúrala antes de iniciar la aplicación.',
+      );
+    }
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      // Acepta la cookie httpOnly (navegador) y el Bearer (clientes/scripts).
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+        extraerTokenDeCookie,
+      ]),
       ignoreExpiration: false,
-      secretOrKey: servicioConfiguracion.get('JWT_SECRET', 'sitbt_secret_key_2024'),
+      secretOrKey: secretoJwt,
     });
   }
 

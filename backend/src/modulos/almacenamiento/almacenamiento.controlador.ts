@@ -20,7 +20,6 @@ import { Response } from 'express';
 import { ServicioAlmacenamiento, ArchivoSubido as ArchivoSubidoType } from './almacenamiento.servicio';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 
 @ApiTags('Almacenamiento')
 @Controller('almacenamiento')
@@ -30,7 +29,6 @@ export class ControladorAlmacenamiento {
 
   @Post('subir')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'docente', 'apoyo')
   @ApiBearerAuth()
   @UseInterceptors(FileInterceptor('archivo'))
   async subirArchivo(
@@ -71,7 +69,6 @@ export class ControladorAlmacenamiento {
 
   @Get(':nombreArchivo/url')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'docente', 'apoyo')
   @ApiBearerAuth()
   async obtenerUrlArchivo(@Param('nombreArchivo') nombreArchivo: string) {
     const url = await this.servicio.obtenerUrlArchivo(nombreArchivo);
@@ -80,7 +77,6 @@ export class ControladorAlmacenamiento {
 
   @Delete(':nombreArchivo')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'docente', 'apoyo')
   @ApiBearerAuth()
   async eliminarArchivo(@Param('nombreArchivo') nombreArchivo: string) {
     await this.servicio.eliminarArchivo(nombreArchivo);
@@ -89,7 +85,6 @@ export class ControladorAlmacenamiento {
 
   @Get()
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'docente', 'apoyo')
   @ApiBearerAuth()
   async listarArchivos(@Query('prefijo') prefijo: string = '') {
     const archivos = await this.servicio.listarArchivos(prefijo);

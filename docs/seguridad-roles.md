@@ -257,22 +257,21 @@ Estos endpoints se usan desde el sitio público y se dejaron sin token a propós
 ## Cómo probar
 
 ```bash
-# 1. Obtener token de administrador
-TOKEN=$(curl -s -X POST http://localhost:4000/api/autenticacion/iniciar-sesion \
+# 1. Iniciar sesión y guardar la cookie de sesión (httpOnly)
+curl -s -c cookies.txt -X POST http://localhost:4000/api/autenticacion/iniciar-sesion \
   -H 'Content-Type: application/json' \
-  -d '{"nombreUsuario":"admin","contrasena":"admin123"}' | jq -r .tokenAcceso)
+  -d '{"nombreUsuario":"admin","contrasena":"admin123"}' | jq
 
-# 2. Catálogo de permisos
-curl -s http://localhost:4000/api/permisos/catalogo \
-  -H "Authorization: Bearer $TOKEN" | jq
+# 2. Catálogo de permisos (la cookie se envía con -b)
+curl -s -b cookies.txt http://localhost:4000/api/permisos/catalogo | jq
 
 # 3. Crear un rol de prueba y asignarle lectura de estudiantes
-ROL=$(curl -s -X POST http://localhost:4000/api/roles \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+ROL=$(curl -s -b cookies.txt -X POST http://localhost:4000/api/roles \
+  -H 'Content-Type: application/json' \
   -d '{"codigo":"prueba","nombre":"Prueba"}' | jq -r .id)
 
-curl -s -X PUT http://localhost:4000/api/permisos/rol/$ROL \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -s -b cookies.txt -X PUT http://localhost:4000/api/permisos/rol/$ROL \
+  -H 'Content-Type: application/json' \
   -d '{"permisos":[{"modulo":"estudiantes","accion":"leer"}]}' | jq
 
 # 4. Con un usuario de ese rol:
@@ -283,9 +282,6 @@ curl -s -X PUT http://localhost:4000/api/permisos/rol/$ROL \
 
 ## Pendientes de seguridad (fuera de este cambio)
 
-- `JWT_SECRET` con valor por defecto en el código.
-- PostgreSQL, Redis y MinIO publicados en `0.0.0.0` con credenciales por defecto.
-- `GET /api/almacenamiento/archivos/*` público con nombres predecibles.
-- `POST /api/asistencias/marcar` sin autenticación (posible lector biométrico).
-- Falta limitación de intentos de inicio de sesión (rate limit).
-- `synchronize: true` en TypeORM; en producción debe usarse migraciones.
+- Redis sigue sin contraseña y los puertos de PostgreSQL/Redis/MinIO se publican en el host.
+- `GET /api/almacenamiento/archivos/*` es público y usa nombres predecibles.
+- No hay refresh tokens: la sesión dura 24 h (la cookie es httpOnly).

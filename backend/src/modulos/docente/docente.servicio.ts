@@ -214,6 +214,33 @@ export class ServicioDocente {
     );
   }
 
+  /** Registra la nota definitiva de un estudiante en una de sus materias. */
+  async registrarNotaDefinitiva(
+    usuarioId: number,
+    materiaImpartidaId: number,
+    estudianteId: number,
+    notaDefinitiva: number,
+    motivo: string | null = null,
+  ) {
+    await this.exigirAccesoAMateria(usuarioId, materiaImpartidaId);
+
+    const inscripcionMateria = await this.repositorioInscripcionMateria.findOne({
+      where: { materiaImpartida: { id: materiaImpartidaId }, estudiante: { id: estudianteId } },
+    });
+
+    if (!inscripcionMateria) {
+      throw new NotFoundException('El estudiante no está inscrito en esta materia');
+    }
+
+    return this.servicioMateriasImpartidas.registrarNotaDefinitivaManual(
+      materiaImpartidaId,
+      inscripcionMateria.id,
+      notaDefinitiva,
+      usuarioId,
+      motivo,
+    );
+  }
+
   /** Libro de calificaciones de una materia que dicta el docente. */
   async obtenerLibro(usuarioId: number, materiaImpartidaId: number) {
     await this.exigirAccesoAMateria(usuarioId, materiaImpartidaId);

@@ -14,7 +14,6 @@ import { ActualizarConfiguracionInstitucionalDto } from './dto/actualizar-config
 import { ActualizarLogoDto } from './dto/actualizar-logo.dto';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 
 @ApiTags('Institution Settings')
 @Controller('configuracion-institucional')
@@ -41,7 +40,6 @@ export class ControladorConfiguracionInstitucional {
 
   @Post()
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Crear configuración institucional' })
   crear(@Body() crearDto: CrearConfiguracionInstitucionalDto) {
@@ -50,7 +48,6 @@ export class ControladorConfiguracionInstitucional {
 
   @Put()
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Actualizar configuración institucional' })
   actualizar(@Body() actualizarDto: ActualizarConfiguracionInstitucionalDto) {
@@ -59,7 +56,6 @@ export class ControladorConfiguracionInstitucional {
 
   @Patch('logo')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Actualizar solo el logo institucional' })
   actualizarLogo(@Body() cuerpo: ActualizarLogoDto) {

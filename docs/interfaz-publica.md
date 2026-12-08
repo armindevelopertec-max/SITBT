@@ -1,7 +1,11 @@
 # Interfaz pública
 
-El sitio institucional (inicio, carreras, admisión, instituto, contacto, legal
-y acceso) comparte el sistema de tema del panel interno.
+El sitio institucional (inicio, carreras, admisión, instituto, contacto y
+legal) es una **app Next.js independiente** (`frontend-public`) que comparte el
+sistema de tema con el panel interno.
+
+Se despliega en su propio subdominio (`www.dominio.com`), separado del portal
+privado (`app.dominio.com`).
 
 ## Rutas
 
@@ -15,7 +19,16 @@ y acceso) comparte el sistema de tema del panel interno.
 | `/instituto` | Historia y datos de la institución |
 | `/contacto` | Datos de contacto y ubicación |
 | `/legal/politica-privacidad` | Política de privacidad |
-| `/acceder` | Inicio de sesión |
+
+> El inicio de sesión (`/acceder`) **no** vive en esta app: está en el portal
+> privado. El botón "Acceder" del sitio público enlaza a
+> `NEXT_PUBLIC_URL_PANEL` + `/acceder`.
+
+## Datos
+
+La app pública consume solo endpoints sin autenticación mediante `apiPublica`
+(`src/libreria/api.ts`): carreras, admisión y configuración institucional.
+No mantiene estado de sesión ni guarda tokens.
 
 ## Tema
 
@@ -23,8 +36,9 @@ y acceso) comparte el sistema de tema del panel interno.
   **Sistema**, al igual que el panel interno.
 - En pantallas pequeñas el selector aparece junto al botón de menú, porque la
   navegación completa se oculta por debajo de `lg`.
-- La preferencia se guarda en el equipo bajo la clave `sitbt-tema` y la comparte
-  con el panel interno, el portal del docente y el del estudiante.
+- La preferencia se guarda en el equipo bajo la clave `sitbt-tema`. Como la
+  app pública y el panel se despliegan en dominios distintos, la preferencia
+  **no se comparte automáticamente** entre ambos: se guarda por origen.
 - El color principal del sistema es siempre **cian**.
 
 ## Colores
@@ -37,10 +51,16 @@ el modo oscuro. Antes se usaba una paleta oscura fija (`dark-800`, `dark-700`,
 
 ## Componentes compartidos
 
+Duplicados en ambas apps (`frontend-public` y `frontend-panel`):
+
 - `SelectorTema`: selector Claro / Oscuro / Sistema, con variante `panel` y
   variante `publico`.
 - `AvatarUsuario`: avatar genérico del usuario, idéntico en el encabezado y en
-  el pie de las barras laterales.
+  el pie de las barras laterales (solo en el panel).
+- `src/tema/proveedor-tema.tsx`, `src/app/globales.css`,
+  `tailwind.config.ts` y `src/libreria/utilidades.ts`.
+
+Al modificar cualquiera de ellos, replica el cambio en la otra app.
 
 ## Logo
 

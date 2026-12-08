@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
 import { Persona } from './entidades/persona.entidad';
 import { Usuario } from './entidades/usuario.entidad';
 import { Rol } from './entidades/rol.entidad';

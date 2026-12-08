@@ -10,14 +10,12 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 import { ActualizarPermisosDto } from './dto/actualizar-permisos.dto';
 import { ServicioPermisos } from './permisos.servicio';
 
 @ApiTags('Permisos')
 @Controller('permisos')
 @UseGuards(GuardaJwt, GuardaRoles)
-@Roles('administrador')
 @ApiBearerAuth()
 export class ControladorPermisos {
   constructor(private readonly servicioPermisos: ServicioPermisos) {}

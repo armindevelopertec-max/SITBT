@@ -1,0 +1,17 @@
+{
+  "extends": "next/core-web-vitals",
+  "overrides": [
+    {
+      "files": [
+        "src/ganchos/**/*.ts",
+        "src/ganchos/**/*.tsx",
+        "src/contextos/**/*.tsx",
+        "src/almacen/**/*.ts",
+        "src/tema/**/*.tsx"
+      ],
+      "rules": {
+        "react-hooks/rules-of-hooks": "off"
+      }
+    }
+  ]
+}

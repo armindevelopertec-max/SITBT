@@ -1,9 +1,28 @@
-import { Controller, Post, Body, Get, UseGuards, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  UseGuards,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AutenticacionServicio } from './autenticacion.servicio';
 import { GuardaJwt } from './guarda-jwt';
 import { GuardaRoles } from './guarda-roles';
-import { Roles } from './roles.decorador';
+import { IniciarSesionDto } from './dto/iniciar-sesion.dto';
+import {
+  NOMBRE_COOKIE_SESION,
+  opcionesCookieSesion,
+} from './cookie-sesion';
+
+/** Petición que ya pasó por GuardaJwt. */
+interface PeticionAutenticada extends Request {
+  user: { id: number };
+}
 
 @ApiTags('Autenticacion')
 @Controller('autenticacion')
@@ -11,13 +30,54 @@ export class ControladorAutenticacion {
   constructor(private autenticacionServicio: AutenticacionServicio) {}
 
   @Post('iniciar-sesion')
-  async iniciarSesion(@Body() cuerpo: { nombreUsuario: string; contrasena: string }) {
-    return this.autenticacionServicio.iniciarSesion(cuerpo.nombreUsuario, cuerpo.contrasena);
+  @UseGuards(ThrottlerGuard)
+  // Máximo 5 intentos por minuto por cuenta (o por IP si no hay usuario).
+  // Se usa la cuenta y no solo la IP para no bloquear a todo un instituto
+  // que comparte salida a Internet.
+  @Throttle({
+    default: {
+      limit: 5,
+      ttl: 60_000,
+      getTracker: (peticion) => {
+        const usuario = String(peticion.body?.nombreUsuario ?? '')
+          .trim()
+          .toLowerCase()
+          .slice(0, 100);
+        return usuario
+          ? `usuario:${usuario}`
+          : `ip:${peticion.ip ?? 'desconocida'}`;
+      },
+    },
+  })
+  async iniciarSesion(
+    @Body() dto: IniciarSesionDto,
+    @Req() peticion: Request,
+    @Res({ passthrough: true }) respuesta: Response,
+  ) {
+    const resultado = await this.autenticacionServicio.iniciarSesion(
+      dto.nombreUsuario,
+      dto.contrasena,
+    );
+
+    // El token viaja SOLO en la cookie httpOnly; no se expone en el JSON.
+    const { tokenAcceso, ...datosSesion } = resultado;
+    respuesta.cookie(
+      NOMBRE_COOKIE_SESION,
+      tokenAcceso,
+      opcionesCookieSesion(peticion),
+    );
+
+    return datosSesion;
+  }
+
+  @Post('cerrar-sesion')
+  cerrarSesion(@Res({ passthrough: true }) respuesta: Response) {
+    respuesta.clearCookie(NOMBRE_COOKIE_SESION, { path: '/' });
+    return { mensaje: 'Sesión cerrada' };
   }
 
   @Post('registrar')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador')
   @ApiBearerAuth()
   async registrar(@Body() cuerpo: { nombreUsuario: string; contrasena: string; personaId: number }) {
     return this.autenticacionServicio.registrar(cuerpo);
@@ -26,7 +86,7 @@ export class ControladorAutenticacion {
   @Get('perfil')
   @UseGuards(GuardaJwt)
   @ApiBearerAuth()
-  async obtenerPerfil(@Request() peticion) {
+  async obtenerPerfil(@Req() peticion: PeticionAutenticada) {
     return this.autenticacionServicio.obtenerPerfil(peticion.user.id);
   }
 }

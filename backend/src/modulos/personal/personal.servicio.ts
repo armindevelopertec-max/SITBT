@@ -1,7 +1,12 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import { DataSource, Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
 import { Personal, EstadoPersonal } from '../../entidades/personal.entidad';
 import { Persona } from '../../entidades/persona.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
@@ -9,6 +14,7 @@ import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { Rol } from '../../entidades/rol.entidad';
 import { CrearPersonalDto } from './dto/crear-personal.dto';
 import { ActualizarPersonalDto } from './dto/actualizar-personal.dto';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 
 export interface PersonalCreadoConUsuario {
   personal: Personal;
@@ -34,6 +40,7 @@ export class ServicioPersonal {
     private repositorioUsuarioRol: Repository<UsuarioRol>,
     @InjectRepository(Rol)
     private repositorioRol: Repository<Rol>,
+    private fuenteDatos: DataSource,
   ) {}
 
   async crear(crearPersonalDto: CrearPersonalDto): Promise<PersonalCreadoConUsuario> {
@@ -49,45 +56,59 @@ export class ServicioPersonal {
       );
     }
 
-    const personal = this.repositorioPersonal.create({
-      ...crearPersonalDto,
-      cargo: rol.codigo,
-      estado: crearPersonalDto.estado ?? EstadoPersonal.ACTIVO,
+    // Todo se escribe en una sola transacción: si falla la creación del
+    // usuario (por ejemplo, nombre duplicado) no queda personal huérfano.
+    return this.fuenteDatos.transaction(async (gestor) => {
+      const persona = await gestor.findOne(Persona, {
+        where: { id: crearPersonalDto.personaId },
+      });
+      if (!persona) {
+        throw new NotFoundException('Persona no encontrada');
+      }
+
+      const nombreUsuario = `doc_${persona.ci.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const usuarioExistente = await gestor.findOne(Usuario, {
+        where: [{ nombreUsuario }, { personaId: persona.id }],
+      });
+      if (usuarioExistente) {
+        throw new ConflictException(
+          `La persona ya tiene un usuario (${usuarioExistente.nombreUsuario})`,
+        );
+      }
+
+      const personal = gestor.create(Personal, {
+        ...crearPersonalDto,
+        cargo: rol.codigo,
+        estado: crearPersonalDto.estado ?? EstadoPersonal.ACTIVO,
+      });
+      const personalGuardado = await gestor.save(personal);
+
+      // Contraseña aleatoria: no derivarla de la CI ni del año.
+      const contrasena = generarContrasenaTemporal();
+      const contrasenaHash = await bcrypt.hash(contrasena, 10);
+      const usuario = gestor.create(Usuario, {
+        personaId: personalGuardado.personaId,
+        nombreUsuario,
+        contrasenaHash,
+        estado: 'activo' as any,
+      });
+      const usuarioGuardado = await gestor.save(usuario);
+
+      // El rol del cargo es el que se asigna al usuario.
+      const usuarioRol = gestor.create(UsuarioRol, {
+        usuarioId: usuarioGuardado.id,
+        rolId: rol.id,
+      });
+      await gestor.save(usuarioRol);
+
+      return {
+        personal: personalGuardado,
+        usuario: {
+          nombreUsuario,
+          contrasena,
+        },
+      };
     });
-    const personalGuardado = await this.repositorioPersonal.save(personal);
-
-    const persona = await this.repositorioPersona.findOne({ where: { id: crearPersonalDto.personaId } });
-    if (!persona) {
-      throw new NotFoundException('Persona no encontrada');
-    }
-    const anioActual = new Date().getFullYear().toString();
-
-    const nombreUsuario = `doc_${persona.ci.replace(/[^a-zA-Z0-9]/g, '')}`;
-    const contrasena = `${persona.ci}-${anioActual}`;
-
-    const contrasenaHash = await bcrypt.hash(contrasena, 10);
-    const usuario = this.repositorioUsuario.create({
-      personaId: personalGuardado.personaId,
-      nombreUsuario: nombreUsuario,
-      contrasenaHash: contrasenaHash,
-      estado: 'activo' as any,
-    });
-    const usuarioGuardado = await this.repositorioUsuario.save(usuario);
-
-    // El rol del cargo es el que se asigna al usuario.
-    const usuarioRol = this.repositorioUsuarioRol.create({
-      usuarioId: usuarioGuardado.id,
-      rolId: rol.id,
-    });
-    await this.repositorioUsuarioRol.save(usuarioRol);
-
-    return {
-      personal: personalGuardado,
-      usuario: {
-        nombreUsuario: nombreUsuario,
-        contrasena: contrasena,
-      },
-    };
   }
 
   private async buscarRolActivoPorCodigo(codigo: string): Promise<Rol | null> {

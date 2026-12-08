@@ -1,16 +1,57 @@
 # Caddyfile - SITBT Reverse Proxy
 # Documentación: https://caddyserver.com/docs/caddyfile
+#
+# SITBT se compone de DOS apps Next.js independientes:
+#   - frontend-public  -> sitio público      (www.dominio.com)
+#   - frontend-panel   -> portal privado     (app.dominio.com)
+#
+# En desarrollo (:80 sin dominio) el sitio público vive en "/" y el portal
+# en "/panel". En producción cada app tiene su propio subdominio.
 
 # ============================================================
 # Entorno DESARROLLO: HTTP en :80
+# ------------------------------------------------------------
+# Se replica la topología de producción usando subdominios
+# locales (los navegadores resuelven *.localhost a 127.0.0.1):
+#   - http://localhost          -> sitio público
+#   - http://panel.localhost    -> portal privado
 # ============================================================
-:80 {
+http://localhost, http://www.localhost {
     encode gzip zstd
 
     # Limitar tamaño de subida (archivos del backend)
     request_body 100MB
 
     # --- Rutas que van al BACKEND (NestJS) ---
+    handle /api/* {
+        reverse_proxy backend:4000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+    handle /storage/files/* {
+        reverse_proxy backend:4000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # --- SITIO PÚBLICO (frontend-public) ---
+    handle {
+        reverse_proxy frontend-public:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+}
+
+http://panel.localhost {
+    encode gzip zstd
+    request_body 100MB
+
     handle /api/* {
         reverse_proxy backend:4000 {
             header_up X-Real-IP {remote_host}
@@ -33,9 +74,9 @@
         }
     }
 
-    # --- Resto va al FRONTEND (Next.js) ---
+    # --- PORTAL PRIVADO (frontend-panel) ---
     handle {
-        reverse_proxy frontend:3000 {
+        reverse_proxy frontend-panel:3000 {
             header_up X-Real-IP {remote_host}
             header_up X-Forwarded-For {remote_host}
             header_up X-Forwarded-Proto {scheme}
@@ -44,14 +85,49 @@
 }
 
 # ============================================================
-# PRODUCCIÓN (descomentar cuando tengas dominio + DNS apuntando al servidor)
+# PRODUCCIÓN
+# ------------------------------------------------------------
 # Caddy gestiona HTTPS y certificados Let's Encrypt automáticamente.
-# Reemplaza "tudominio.com" por tu dominio real.
+# Reemplaza "tudominio.com" por tu dominio real y descomenta el bloque.
+#
+#   - SITE público   -> www.tudominio.com  (frontend-public)
+#   - SITE privado   -> app.tudominio.com  (frontend-panel)
 # ============================================================
-# tudominio.com, www.tudominio.com {
+
+# # --- SITIO PÚBLICO ---
+# www.tudominio.com, tudominio.com {
 #     encode gzip zstd
 #     request_body 100MB
-#
+
+#     handle /api/* {
+#         reverse_proxy backend:4000 {
+#             header_up X-Real-IP {remote_host}
+#             header_up X-Forwarded-For {remote_host}
+#             header_up X-Forwarded-Proto {scheme}
+#         }
+#     }
+#     handle /storage/files/* {
+#         reverse_proxy backend:4000 {
+#             header_up X-Real-IP {remote_host}
+#             header_up X-Forwarded-For {remote_host}
+#             header_up X-Forwarded-Proto {scheme}
+#         }
+#     }
+
+#     handle {
+#         reverse_proxy frontend-public:3000 {
+#             header_up X-Real-IP {remote_host}
+#             header_up X-Forwarded-For {remote_host}
+#             header_up X-Forwarded-Proto {scheme}
+#         }
+#     }
+# }
+
+# # --- PORTAL PRIVADO ---
+# app.tudominio.com {
+#     encode gzip zstd
+#     request_body 100MB
+
 #     handle /api/* {
 #         reverse_proxy backend:4000 {
 #             header_up X-Real-IP {remote_host}
@@ -73,9 +149,9 @@
 #             header_up X-Forwarded-Proto {scheme}
 #         }
 #     }
-#
+
 #     handle {
-#         reverse_proxy frontend:3000 {
+#         reverse_proxy frontend-panel:3000 {
 #             header_up X-Real-IP {remote_host}
 #             header_up X-Forwarded-For {remote_host}
 #             header_up X-Forwarded-Proto {scheme}

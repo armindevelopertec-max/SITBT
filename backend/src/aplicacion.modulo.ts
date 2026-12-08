@@ -49,7 +49,9 @@ import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
         password: servicioConfiguracion.get('DB_PASSWORD', 'sitbt_password'),
         database: servicioConfiguracion.get('DB_DATABASE', 'sitbt_db'),
         autoLoadEntities: true,
-        synchronize: true,
+        // Solo se permite que TypeORM modifique el esquema si DB_SYNC=true.
+        // En producción DEBE quedar en false y aplicarse las migraciones.
+        synchronize: servicioConfiguracion.get('DB_SYNC', 'false') === 'true',
         logging: servicioConfiguracion.get('DB_LOGGING', 'false') === 'true',
         timezone: 'America/La_Paz',
       }),

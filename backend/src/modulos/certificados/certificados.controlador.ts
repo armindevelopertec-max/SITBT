@@ -16,7 +16,6 @@ import { CrearCertificadoDto } from './dto/crear-certificado.dto';
 import { ActualizarCertificadoDto } from './dto/actualizar-certificado.dto';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 
 @ApiTags('Certificados')
 @Controller('certificados')
@@ -25,7 +24,6 @@ export class ControladorCertificados {
 
   @Post()
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   crear(@Body() dtoCreacion: CrearCertificadoDto) {
     return this.servicio.crear(dtoCreacion);
@@ -33,7 +31,6 @@ export class ControladorCertificados {
 
   @Get()
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   obtenerTodos(
     @Query('pagina') pagina = 1,
@@ -47,7 +44,6 @@ export class ControladorCertificados {
 
   @Get('estudiante/:estudianteId')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   buscarPorEstudiante(@Param('estudianteId', ParseIntPipe) estudianteId: number) {
     return this.servicio.buscarPorEstudiante(estudianteId);
@@ -60,7 +56,6 @@ export class ControladorCertificados {
 
   @Get('codigo/:codigo')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   buscarPorCodigo(@Param('codigo') codigo: string) {
     return this.servicio.buscarPorCodigo(codigo);
@@ -68,7 +63,6 @@ export class ControladorCertificados {
 
   @Get(':id')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   obtenerUno(@Param('id', ParseIntPipe) id: number) {
     return this.servicio.obtenerUno(id);
@@ -76,7 +70,6 @@ export class ControladorCertificados {
 
   @Patch(':id')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   actualizar(@Param('id', ParseIntPipe) id: number, @Body() dtoActualizacion: ActualizarCertificadoDto) {
     return this.servicio.actualizar(id, dtoActualizacion);
@@ -84,7 +77,6 @@ export class ControladorCertificados {
 
   @Delete(':id')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico')
   @ApiBearerAuth()
   eliminar(@Param('id', ParseIntPipe) id: number) {
     return this.servicio.eliminar(id);

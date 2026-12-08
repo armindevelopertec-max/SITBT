@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import { DataSource, Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
 import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
 import { Persona } from '../../entidades/persona.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
@@ -24,6 +24,7 @@ import { GrupoEstudiante } from '../../entidades/grupo-estudiante.entidad';
 import { RegistroConsentimiento } from '../../entidades/registro-consentimiento.entidad';
 import { CrearEstudianteDto } from './dto/crear-estudiante.dto';
 import { ActualizarEstudianteDto } from './dto/actualizar-estudiante.dto';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 
 export interface EstudianteCreadoConUsuario {
   estudiante: Estudiante;
@@ -46,6 +47,7 @@ export class ServicioEstudiantes {
     private repositorioUsuarioRol: Repository<UsuarioRol>,
     @InjectRepository(Rol)
     private repositorioRol: Repository<Rol>,
+    private fuenteDatos: DataSource,
   ) {}
 
   async crear(crearEstudianteDto: CrearEstudianteDto): Promise<EstudianteCreadoConUsuario> {
@@ -94,40 +96,56 @@ export class ServicioEstudiantes {
       }
     }
 
-    const datosEstudiante = { ...crearEstudianteDto, codigoInscripcion };
-    const estudiante = this.repositorioEstudiante.create(datosEstudiante);
-    const estudianteGuardado = await this.repositorioEstudiante.save(estudiante);
+    // Las escrituras van en una transacción: si falla la creación del usuario
+    // (nombre duplicado, error de BD...) no queda un estudiante huérfano.
+    return this.fuenteDatos.transaction(async (gestor) => {
+      const datosEstudiante = { ...crearEstudianteDto, codigoInscripcion };
+      const estudiante = gestor.create(Estudiante, datosEstudiante);
+      const estudianteGuardado = await gestor.save(estudiante);
 
-    const anioActual = new Date().getFullYear().toString();
-
-    const nombreUsuario = `est_${estudianteGuardado.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    const contrasena = `${persona.ci}-${anioActual}`;
-
-    const hashContrasena = await bcrypt.hash(contrasena, 10);
-    const usuario = this.repositorioUsuario.create({
-      personaId: estudianteGuardado.personaId,
-      nombreUsuario,
-      contrasenaHash: hashContrasena,
-      estado: 'activo' as any,
-    });
-    const usuarioGuardado = await this.repositorioUsuario.save(usuario);
-
-    const rolEstudiante = await this.repositorioRol.findOne({ where: { codigo: 'estudiante' } });
-    if (rolEstudiante) {
-      const usuarioRol = this.repositorioUsuarioRol.create({
-        usuarioId: usuarioGuardado.id,
-        rolId: rolEstudiante.id,
+      const nombreUsuario = `est_${estudianteGuardado.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
+      const usuarioExistente = await gestor.findOne(Usuario, {
+        where: [
+          { nombreUsuario },
+          { personaId: estudianteGuardado.personaId },
+        ],
       });
-      await this.repositorioUsuarioRol.save(usuarioRol);
-    }
+      if (usuarioExistente) {
+        throw new ConflictException(
+          `La persona ya tiene un usuario (${usuarioExistente.nombreUsuario})`,
+        );
+      }
 
-    return {
-      estudiante: estudianteGuardado,
-      usuario: {
+      // Contraseña aleatoria: no derivarla de la CI ni del año.
+      const contrasena = generarContrasenaTemporal();
+      const hashContrasena = await bcrypt.hash(contrasena, 10);
+      const usuario = gestor.create(Usuario, {
+        personaId: estudianteGuardado.personaId,
         nombreUsuario,
-        contrasena,
-      },
-    } as any;
+        contrasenaHash: hashContrasena,
+        estado: 'activo' as any,
+      });
+      const usuarioGuardado = await gestor.save(usuario);
+
+      const rolEstudiante = await gestor.findOne(Rol, {
+        where: { codigo: 'estudiante' },
+      });
+      if (rolEstudiante) {
+        const usuarioRol = gestor.create(UsuarioRol, {
+          usuarioId: usuarioGuardado.id,
+          rolId: rolEstudiante.id,
+        });
+        await gestor.save(usuarioRol);
+      }
+
+      return {
+        estudiante: estudianteGuardado,
+        usuario: {
+          nombreUsuario,
+          contrasena,
+        },
+      };
+    });
   }
 
   async obtenerTodos(

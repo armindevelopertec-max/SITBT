@@ -14,8 +14,8 @@ import { ServicioAsistencias } from './asistencias.servicio';
 import { MarcarAsistenciaDto } from './dto/marcar-asistencia.dto';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
-import { Roles } from '../autenticacion/roles.decorador';
 import { TipoMarcacion } from '../../entidades/marcacion-personal.entidad';
+import { GuardaDispositivo } from './guarda-dispositivo';
 
 @ApiTags('Asistencias del Personal')
 @Controller('asistencias-personal')
@@ -24,17 +24,19 @@ export class ControladorAsistencias {
 
   /**
    * Endpoint que usará el lector biométrico (o la marcación manual).
-   * No lleva guardia para que el dispositivo pueda llamarlo; se recomienda
-   * protegerlo con una clave de dispositivo cuando haya hardware real.
+   *
+   * No usa sesión de usuario porque lo llama el dispositivo, pero exige la
+   * cabecera `x-device-key` con el valor de `ASISTENCIAS_CLAVE_DISPOSITIVO`.
+   * Si esa variable no existe, el endpoint responde 503 (falla cerrado).
    */
   @Post('marcar')
+  @UseGuards(GuardaDispositivo)
   marcar(@Body() dto: MarcarAsistenciaDto) {
     return this.servicioAsistencias.marcar(dto);
   }
 
   @Get('estado-hoy')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'apoyo')
   @ApiBearerAuth()
   estadoHoy() {
     return this.servicioAsistencias.estadoHoy();
@@ -42,7 +44,6 @@ export class ControladorAsistencias {
 
   @Get('hoy')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'apoyo')
   @ApiBearerAuth()
   marcacionesHoy() {
     return this.servicioAsistencias.marcacionesHoy();
@@ -50,7 +51,6 @@ export class ControladorAsistencias {
 
   @Get('historial')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'apoyo')
   @ApiBearerAuth()
   historial(
     @Query('pagina') pagina = '1',
@@ -74,7 +74,6 @@ export class ControladorAsistencias {
 
   @Delete('marcacion/:id')
   @UseGuards(GuardaJwt, GuardaRoles)
-  @Roles('administrador', 'secretaria', 'director_academico', 'rector', 'apoyo')
   @ApiBearerAuth()
   eliminarMarcacion(@Param('id', ParseIntPipe) id: number) {
     return this.servicioAsistencias.eliminarMarcacion(id);
