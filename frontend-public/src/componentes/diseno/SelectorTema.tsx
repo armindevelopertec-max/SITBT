@@ -26,19 +26,15 @@ export function SelectorTema({ variante = 'panel', className }: PropsSelectorTem
   const contenedor = cn(
     'flex items-center rounded-lg border p-0.5',
     variante === 'publico'
-      ? 'border-dark-600 bg-dark-700/60'
+      ? 'border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/50'
       : 'border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/50',
     className
   );
 
   const activo = (esActivo: boolean) =>
     esActivo
-      ? variante === 'publico'
-        ? 'bg-dark-600 text-primary-400'
-        : 'bg-white text-primary shadow-sm dark:bg-gray-700 dark:text-primary-300'
-      : variante === 'publico'
-        ? 'text-gray-400 hover:text-primary-300'
-        : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200';
+      ? 'bg-white text-primary shadow-sm dark:bg-gray-700 dark:text-primary-300'
+      : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200';
 
   return (
     <div className={contenedor} role="group" aria-label="Tema de la interfaz">
