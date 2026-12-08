@@ -1,0 +1,62 @@
+# Infraestructura de SITBT para este servidor (Podman rootless).
+# Solo Postgres, Redis y MinIO: el backend y los 2 frontends corren con PM2.
+# Puertos elegidos para no chocar con AAM (5434, 6381, 9010/9011)
+# ni con SMIA (5435, 6381, 9020/9021).
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: sitbt_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sitbt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: sitbt_db
+      PGTZ: America/La_Paz
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - sitbt_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sitbt -d sitbt_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: docker.io/library/redis:alpine
+    container_name: sitbt_redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6382:6379"
+    volumes:
+      - sitbt_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: docker.io/alpine/minio:RELEASE.2025-10-15T17-29-55Z
+    container_name: sitbt_minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Define MINIO_ROOT_USER en .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Define MINIO_ROOT_PASSWORD en .env}
+    ports:
+      - "127.0.0.1:9030:9000"
+      - "127.0.0.1:9031:9001"
+    volumes:
+      - sitbt_minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/minio/health/live || exit 1"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+volumes:
+  sitbt_postgres_data:
+  sitbt_redis_data:
+  sitbt_minio_data:

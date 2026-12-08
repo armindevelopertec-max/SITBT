@@ -49,3 +49,6 @@ backups/completo_*/
 # Datos personales (nombres, CI, carreras...) — no versionar
 anexos/
 *.dump
+
+# Credenciales locales de este servidor
+.credenciales-sitbt.txt
