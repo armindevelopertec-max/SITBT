@@ -1,13 +1,29 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { Gestion } from '../../entidades/gestion.entidad';
 import { EstadoGestion } from '../../entidades/enumeraciones/estado-gestion.enumeracion';
+import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 import { TipoPeriodo } from '../../entidades/enumeraciones/tipo-periodo.enumeracion';
 import { Periodo } from '../../entidades/periodo.entidad';
+import {
+  CierrePeriodo,
+  AccionCierrePeriodo,
+} from '../../entidades/cierre-periodo.entidad';
 import { CrearGestionDto } from './dto/crear-gestion.dto';
 import { ActualizarGestionDto } from './dto/actualizar-gestion.dto';
-import { CrearPeriodoDto, ActualizarPeriodoDto } from './dto/periodo.dto';
+import {
+  CrearPeriodoDto,
+  ActualizarPeriodoDto,
+  CerrarPeriodoDto,
+  ReabrirPeriodoDto,
+  ArchivarPeriodoDto,
+} from './dto/periodo.dto';
 
 @Injectable()
 export class ServicioGestiones {
@@ -16,56 +32,56 @@ export class ServicioGestiones {
     private readonly repositorioGestion: Repository<Gestion>,
     @InjectRepository(Periodo)
     private readonly repositorioPeriodo: Repository<Periodo>,
+    @InjectRepository(CierrePeriodo)
+    private readonly repositorioCierre: Repository<CierrePeriodo>,
     private readonly fuenteDatos: DataSource,
   ) {}
 
-  async crear(crearGestionDto: CrearGestionDto): Promise<Gestion> {
-    const ejecutorConsultas = this.fuenteDatos.createQueryRunner();
-    await ejecutorConsultas.connect();
-    await ejecutorConsultas.startTransaction();
+  // ---------------------------------------------------------------------------
+  // Gestiones
+  // ---------------------------------------------------------------------------
 
-    try {
-      const existente = await this.repositorioGestion.findOne({
+  async crear(crearGestionDto: CrearGestionDto): Promise<Gestion> {
+    const gestionId = await this.fuenteDatos.transaction(async (manager) => {
+      const existente = await manager.findOne(Gestion, {
         where: { anio: crearGestionDto.anio },
       });
-
       if (existente) {
         throw new BadRequestException(`La gestión ${crearGestionDto.anio} ya existe`);
       }
 
       if (crearGestionDto.esActual) {
-        await this.limpiarGestionActual();
+        await manager.update(Gestion, { esActual: true }, { esActual: false });
       }
 
-      const gestion = this.repositorioGestion.create({
+      const gestion = manager.create(Gestion, {
         anio: crearGestionDto.anio,
         tipoPeriodo: crearGestionDto.tipoPeriodo || TipoPeriodo.SEMESTRAL,
-        estado: crearGestionDto.estado || EstadoGestion.PENDIENTE,
+        // El estado inicial siempre es pendiente; se abre con la transición.
+        estado: EstadoGestion.PENDIENTE,
         esActual: crearGestionDto.esActual || false,
         notas: crearGestionDto.notas,
       });
+      const guardada = await manager.save(gestion);
 
-      const gestionCreada = await ejecutorConsultas.manager.save(gestion);
+      await this.crearPeriodosParaGestion(
+        manager,
+        guardada,
+        crearGestionDto.tipoPeriodo || TipoPeriodo.SEMESTRAL,
+      );
 
-      await this.crearPeriodosParaGestion(ejecutorConsultas.manager, gestionCreada, crearGestionDto.tipoPeriodo || TipoPeriodo.SEMESTRAL);
+      return guardada.id;
+    });
 
-      await ejecutorConsultas.commitTransaction();
-      const gestionGuardada = Array.isArray(gestionCreada) ? gestionCreada[0] : gestionCreada;
-      return this.obtenerUno(gestionGuardada.id);
-    } catch (error) {
-      await ejecutorConsultas.rollbackTransaction();
-      throw error;
-    } finally {
-      await ejecutorConsultas.release();
-    }
+    return this.obtenerUno(gestionId);
   }
 
   private async crearPeriodosParaGestion(
-    manager: any,
+    manager: EntityManager,
     gestion: Gestion,
     tipoPeriodo: TipoPeriodo,
   ): Promise<void> {
-    const anio = parseInt(gestion.anio);
+    const anio = parseInt(gestion.anio, 10);
     const periodos: Partial<Periodo>[] = [];
 
     switch (tipoPeriodo) {
@@ -77,7 +93,7 @@ export class ServicioGestiones {
             nombre: 'Primer Semestre',
             fechaInicio: new Date(anio, 1, 20),
             fechaFin: new Date(anio, 6, 10),
-            estado: EstadoGestion.PENDIENTE,
+            estado: EstadoPeriodo.BORRADOR,
           },
           {
             gestionId: gestion.id,
@@ -85,7 +101,7 @@ export class ServicioGestiones {
             nombre: 'Segundo Semestre',
             fechaInicio: new Date(anio, 6, 20),
             fechaFin: new Date(anio, 11, 11),
-            estado: EstadoGestion.PENDIENTE,
+            estado: EstadoPeriodo.BORRADOR,
           },
         );
         break;
@@ -147,22 +163,29 @@ export class ServicioGestiones {
   }
 
   async obtenerActual(): Promise<Gestion | null> {
-    const gestion = await this.repositorioGestion.findOne({
+    return this.repositorioGestion.findOne({
       where: { esActual: true },
       relations: ['periodos'],
     });
-    return gestion;
   }
 
-  async actualizar(id: number, actualizarGestionDto: ActualizarGestionDto): Promise<Gestion> {
+  async actualizar(
+    id: number,
+    actualizarGestionDto: ActualizarGestionDto,
+  ): Promise<Gestion> {
     const gestion = await this.obtenerUno(id);
 
-    if (actualizarGestionDto.anio && actualizarGestionDto.anio !== gestion.anio) {
+    if (
+      actualizarGestionDto.anio &&
+      actualizarGestionDto.anio !== gestion.anio
+    ) {
       const existente = await this.repositorioGestion.findOne({
         where: { anio: actualizarGestionDto.anio },
       });
       if (existente) {
-        throw new BadRequestException(`La gestión ${actualizarGestionDto.anio} ya existe`);
+        throw new BadRequestException(
+          `La gestión ${actualizarGestionDto.anio} ya existe`,
+        );
       }
     }
 
@@ -170,32 +193,81 @@ export class ServicioGestiones {
       await this.limpiarGestionActual();
     }
 
-    Object.assign(gestion, actualizarGestionDto);
+    // El estado de la gestión solo cambia mediante abrir/cerrar.
+    if (actualizarGestionDto.anio !== undefined) {
+      gestion.anio = actualizarGestionDto.anio;
+    }
+    if (actualizarGestionDto.tipoPeriodo !== undefined) {
+      gestion.tipoPeriodo = actualizarGestionDto.tipoPeriodo;
+    }
+    if (actualizarGestionDto.notas !== undefined) {
+      gestion.notas = actualizarGestionDto.notas;
+    }
+    if (actualizarGestionDto.esActual !== undefined) {
+      gestion.esActual = actualizarGestionDto.esActual;
+    }
+
     return this.repositorioGestion.save(gestion);
   }
 
   async eliminar(id: number): Promise<void> {
     const gestion = await this.obtenerUno(id);
-    await this.repositorioPeriodo.delete({ gestionId: id });
-    await this.repositorioGestion.remove(gestion);
+
+    const periodosNoBorrador = (gestion.periodos || []).filter(
+      (periodo) => periodo.estado !== EstadoPeriodo.BORRADOR,
+    );
+    if (periodosNoBorrador.length > 0) {
+      throw new ConflictException(
+        'No se puede eliminar la gestión porque tiene períodos con historia (abiertos, cerrados o archivados)',
+      );
+    }
+
+    await this.fuenteDatos.transaction(async (manager) => {
+      await manager.delete(Periodo, { gestionId: id });
+      await manager.remove(Gestion, gestion);
+    });
   }
 
   async abrir(id: number): Promise<Gestion> {
     const gestion = await this.obtenerUno(id);
+    if (gestion.estado === EstadoGestion.ABIERTA) {
+      return gestion;
+    }
     gestion.estado = EstadoGestion.ABIERTA;
     return this.repositorioGestion.save(gestion);
   }
 
-  async cerrar(id: number): Promise<Gestion> {
-    const gestion = await this.obtenerUno(id);
-    gestion.estado = EstadoGestion.CERRADA;
-    for (const periodo of gestion.periodos) {
-      if (periodo.estado === EstadoGestion.ABIERTA) {
-        periodo.estado = EstadoGestion.CERRADA;
-        await this.repositorioPeriodo.save(periodo);
+  /**
+   * Cierra la gestión y todos sus períodos abiertos. El cierre de cada período
+   * valida que no queden libros de calificaciones abiertos y deja su acta.
+   */
+  async cerrar(id: number, usuarioId: number | null = null): Promise<Gestion> {
+    await this.fuenteDatos.transaction(async (manager) => {
+      const gestion = await manager.findOne(Gestion, {
+        where: { id },
+        relations: ['periodos'],
+      });
+      if (!gestion) {
+        throw new NotFoundException(`Gestión con ID ${id} no encontrada`);
       }
-    }
-    return this.repositorioGestion.save(gestion);
+
+      for (const periodo of gestion.periodos || []) {
+        if (periodo.estado === EstadoPeriodo.ABIERTO) {
+          await this.cerrarPeriodoEnTransaccion(
+            manager,
+            periodo.id,
+            {},
+            usuarioId,
+            'Cierre de gestión',
+          );
+        }
+      }
+
+      gestion.estado = EstadoGestion.CERRADA;
+      await manager.save(gestion);
+    });
+
+    return this.obtenerUno(id);
   }
 
   async establecerActual(id: number): Promise<Gestion> {
@@ -206,62 +278,425 @@ export class ServicioGestiones {
   }
 
   private async limpiarGestionActual(): Promise<void> {
-    await this.repositorioGestion.update(
-      { esActual: true },
-      { esActual: false },
-    );
+    await this.repositorioGestion.update({ esActual: true }, { esActual: false });
   }
 
-  async crearPeriodo(gestionId: number, crearPeriodoDto: CrearPeriodoDto): Promise<Periodo> {
+  // ---------------------------------------------------------------------------
+  // Períodos
+  // ---------------------------------------------------------------------------
+
+  async crearPeriodo(
+    gestionId: number,
+    crearPeriodoDto: CrearPeriodoDto,
+  ): Promise<Periodo> {
     const gestion = await this.obtenerUno(gestionId);
+    if (gestion.estado === EstadoGestion.CERRADA) {
+      throw new BadRequestException(
+        'No se pueden crear períodos en una gestión cerrada',
+      );
+    }
+
+    const fechaInicio = this.aFecha(crearPeriodoDto.fechaInicio);
+    const fechaFin = this.aFecha(crearPeriodoDto.fechaFin);
+    this.validarFechas(fechaInicio, fechaFin);
+
+    const existente = await this.repositorioPeriodo.findOne({
+      where: { gestionId, numero: crearPeriodoDto.numero },
+    });
+    if (existente) {
+      throw new ConflictException(
+        `La gestión ya tiene un período con el número ${crearPeriodoDto.numero}`,
+      );
+    }
+
     const periodo = this.repositorioPeriodo.create({
-      ...crearPeriodoDto,
-      gestionId: gestion.id,
+      gestionId,
+      numero: crearPeriodoDto.numero,
+      nombre: crearPeriodoDto.nombre,
+      fechaInicio,
+      fechaFin,
+      // Todo período nace en borrador; se abre con la transición.
+      estado: EstadoPeriodo.BORRADOR,
+      notas: crearPeriodoDto.notas,
     });
     return this.repositorioPeriodo.save(periodo);
   }
 
-  async actualizarPeriodo(periodoId: number, actualizarPeriodoDto: ActualizarPeriodoDto): Promise<Periodo> {
-    const periodo = await this.repositorioPeriodo.findOne({ where: { id: periodoId } });
-    if (!periodo) {
-      throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
+  async actualizarPeriodo(
+    periodoId: number,
+    actualizarPeriodoDto: ActualizarPeriodoDto,
+  ): Promise<Periodo> {
+    const periodo = await this.obtenerPeriodo(periodoId);
+    if (periodo.estado === EstadoPeriodo.ARCHIVADO) {
+      throw new BadRequestException(
+        'Un período archivado es de solo lectura y no se puede modificar',
+      );
     }
-    Object.assign(periodo, actualizarPeriodoDto);
+
+    const cambiaEstructura =
+      actualizarPeriodoDto.numero !== undefined ||
+      actualizarPeriodoDto.fechaInicio !== undefined ||
+      actualizarPeriodoDto.fechaFin !== undefined;
+    if (periodo.estado !== EstadoPeriodo.BORRADOR && cambiaEstructura) {
+      throw new BadRequestException(
+        'El número y las fechas solo se pueden modificar mientras el período está en borrador',
+      );
+    }
+
+    const fechaInicio = actualizarPeriodoDto.fechaInicio
+      ? this.aFecha(actualizarPeriodoDto.fechaInicio)
+      : this.aFecha(periodo.fechaInicio);
+    const fechaFin = actualizarPeriodoDto.fechaFin
+      ? this.aFecha(actualizarPeriodoDto.fechaFin)
+      : this.aFecha(periodo.fechaFin);
+    this.validarFechas(fechaInicio, fechaFin);
+
+    if (actualizarPeriodoDto.numero !== undefined) {
+      const existente = await this.repositorioPeriodo.findOne({
+        where: { gestionId: periodo.gestionId, numero: actualizarPeriodoDto.numero },
+      });
+      if (existente && existente.id !== periodo.id) {
+        throw new ConflictException(
+          `La gestión ya tiene un período con el número ${actualizarPeriodoDto.numero}`,
+        );
+      }
+      periodo.numero = actualizarPeriodoDto.numero;
+    }
+    if (actualizarPeriodoDto.nombre !== undefined) {
+      periodo.nombre = actualizarPeriodoDto.nombre;
+    }
+    if (actualizarPeriodoDto.notas !== undefined) {
+      periodo.notas = actualizarPeriodoDto.notas;
+    }
+    periodo.fechaInicio = fechaInicio;
+    periodo.fechaFin = fechaFin;
+
     return this.repositorioPeriodo.save(periodo);
   }
 
   async eliminarPeriodo(periodoId: number): Promise<void> {
-    const periodo = await this.repositorioPeriodo.findOne({ where: { id: periodoId } });
-    if (!periodo) {
-      throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
+    const periodo = await this.obtenerPeriodo(periodoId);
+    if (periodo.estado !== EstadoPeriodo.BORRADOR) {
+      throw new ConflictException(
+        'Solo se pueden eliminar períodos en borrador; los períodos con historia se conservan',
+      );
     }
     await this.repositorioPeriodo.remove(periodo);
   }
 
-  async abrirPeriodo(periodoId: number): Promise<Periodo> {
+  /** Pasa un período de borrador a abierto. */
+  async abrirPeriodo(
+    periodoId: number,
+    usuarioId: number | null = null,
+  ): Promise<Periodo> {
+    await this.fuenteDatos.transaction(async (manager) => {
+      const periodo = await manager.findOne(Periodo, {
+        where: { id: periodoId },
+        relations: ['gestion'],
+      });
+      if (!periodo) {
+        throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
+      }
+      if (periodo.estado !== EstadoPeriodo.BORRADOR) {
+        throw new BadRequestException(
+          'Solo se pueden abrir períodos en borrador; use la reapertura para un período cerrado',
+        );
+      }
+
+      this.validarGestionParaApertura(periodo.gestion);
+      await this.asegurarUnicoPeriodoAbierto(manager, periodo.id);
+
+      periodo.estado = EstadoPeriodo.ABIERTO;
+      periodo.abiertoEn = new Date();
+      periodo.cerradoEn = null;
+      periodo.archivadoEn = null;
+      await manager.save(periodo);
+
+      if (periodo.gestion?.estado === EstadoGestion.PENDIENTE) {
+        periodo.gestion.estado = EstadoGestion.ABIERTA;
+        await manager.save(periodo.gestion);
+      }
+
+      await this.registrarActa(manager, {
+        periodoId: periodo.id,
+        accion: AccionCierrePeriodo.ABRIR,
+        motivo: null,
+        usuarioId,
+        resumen: await this.resumenPeriodo(manager, periodo.id),
+      });
+    });
+
+    return this.obtenerPeriodo(periodoId);
+  }
+
+  /** Reabre un período cerrado, con motivo y acta. */
+  async reabrirPeriodo(
+    periodoId: number,
+    dto: ReabrirPeriodoDto,
+    usuarioId: number | null = null,
+  ): Promise<Periodo> {
+    await this.fuenteDatos.transaction(async (manager) => {
+      const periodo = await manager.findOne(Periodo, {
+        where: { id: periodoId },
+        relations: ['gestion'],
+      });
+      if (!periodo) {
+        throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
+      }
+      if (periodo.estado !== EstadoPeriodo.CERRADO) {
+        throw new BadRequestException(
+          'Solo se pueden reabrir períodos cerrados',
+        );
+      }
+
+      this.validarGestionParaApertura(periodo.gestion);
+      await this.asegurarUnicoPeriodoAbierto(manager, periodo.id);
+
+      periodo.estado = EstadoPeriodo.ABIERTO;
+      periodo.abiertoEn = new Date();
+      periodo.cerradoEn = null;
+      await manager.save(periodo);
+
+      if (periodo.gestion?.estado === EstadoGestion.PENDIENTE) {
+        periodo.gestion.estado = EstadoGestion.ABIERTA;
+        await manager.save(periodo.gestion);
+      }
+
+      await this.registrarActa(manager, {
+        periodoId: periodo.id,
+        accion: AccionCierrePeriodo.REABRIR,
+        motivo: dto.motivo,
+        usuarioId,
+        resumen: await this.resumenPeriodo(manager, periodo.id),
+      });
+    });
+
+    return this.obtenerPeriodo(periodoId);
+  }
+
+  /** Cierra un período. Exige que no queden libros de calificaciones abiertos. */
+  async cerrarPeriodo(
+    periodoId: number,
+    dto: CerrarPeriodoDto,
+    usuarioId: number | null = null,
+  ): Promise<Periodo> {
+    await this.fuenteDatos.transaction(async (manager) => {
+      await this.cerrarPeriodoEnTransaccion(
+        manager,
+        periodoId,
+        dto,
+        usuarioId,
+        dto.motivo ?? null,
+      );
+    });
+
+    return this.obtenerPeriodo(periodoId);
+  }
+
+  /** Archiva un período cerrado. Es el estado final e irreversible. */
+  async archivarPeriodo(
+    periodoId: number,
+    dto: ArchivarPeriodoDto,
+    usuarioId: number | null = null,
+  ): Promise<Periodo> {
+    await this.fuenteDatos.transaction(async (manager) => {
+      const periodo = await manager.findOne(Periodo, {
+        where: { id: periodoId },
+        relations: ['gestion'],
+      });
+      if (!periodo) {
+        throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
+      }
+      if (periodo.estado !== EstadoPeriodo.CERRADO) {
+        throw new BadRequestException(
+          'Solo se pueden archivar períodos cerrados',
+        );
+      }
+
+      const resumen = await this.resumenPeriodo(manager, periodo.id);
+      const librosSinCerrar = Number(resumen.librosSinCerrar ?? 0);
+      if (librosSinCerrar > 0) {
+        throw new ConflictException(
+          `No se puede archivar el período: ${librosSinCerrar} libro(s) de calificaciones siguen abiertos. Ciérrelos primero.`,
+        );
+      }
+
+      periodo.estado = EstadoPeriodo.ARCHIVADO;
+      periodo.archivadoEn = new Date();
+      await manager.save(periodo);
+
+      await this.registrarActa(manager, {
+        periodoId: periodo.id,
+        accion: AccionCierrePeriodo.ARCHIVAR,
+        motivo: dto.motivo ?? null,
+        usuarioId,
+        resumen,
+      });
+    });
+
+    return this.obtenerPeriodo(periodoId);
+  }
+
+  async obtenerActas(periodoId: number): Promise<CierrePeriodo[]> {
+    await this.obtenerPeriodo(periodoId);
+    return this.repositorioCierre.find({
+      where: { periodoId },
+      order: { creadoEn: 'DESC' },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Utilidades internas
+  // ---------------------------------------------------------------------------
+
+  private async obtenerPeriodo(id: number): Promise<Periodo> {
     const periodo = await this.repositorioPeriodo.findOne({
+      where: { id },
+      relations: ['gestion'],
+    });
+    if (!periodo) {
+      throw new NotFoundException(`Período con ID ${id} no encontrado`);
+    }
+    return periodo;
+  }
+
+  private aFecha(valor: Date | string): Date {
+    if (valor instanceof Date) {
+      return valor;
+    }
+    return new Date(`${valor.slice(0, 10)}T00:00:00`);
+  }
+
+  private validarFechas(fechaInicio: Date, fechaFin: Date): void {
+    if (Number.isNaN(fechaInicio.getTime()) || Number.isNaN(fechaFin.getTime())) {
+      throw new BadRequestException('Las fechas del período no son válidas');
+    }
+    if (fechaFin < fechaInicio) {
+      throw new BadRequestException(
+        'La fecha de fin no puede ser anterior a la fecha de inicio',
+      );
+    }
+  }
+
+  private validarGestionParaApertura(gestion?: Gestion | null): void {
+    if (!gestion) {
+      throw new BadRequestException('El período no tiene una gestión asociada');
+    }
+    if (gestion.estado === EstadoGestion.CERRADA) {
+      throw new BadRequestException(
+        'La gestión está cerrada; ábrala antes de abrir o reabrir un período',
+      );
+    }
+  }
+
+  private async asegurarUnicoPeriodoAbierto(
+    manager: EntityManager,
+    periodoId: number,
+  ): Promise<void> {
+    const abierto = await manager.findOne(Periodo, {
+      where: { estado: EstadoPeriodo.ABIERTO },
+      relations: ['gestion'],
+    });
+    if (abierto && abierto.id !== periodoId) {
+      const etiqueta = abierto.gestion
+        ? `${abierto.gestion.anio} · ${abierto.numero}`
+        : `ID ${abierto.id}`;
+      throw new ConflictException(
+        `Ya existe un período abierto (${etiqueta}). Ciérrelo antes de abrir otro.`,
+      );
+    }
+  }
+
+  private async cerrarPeriodoEnTransaccion(
+    manager: EntityManager,
+    periodoId: number,
+    dto: CerrarPeriodoDto,
+    usuarioId: number | null,
+    motivo: string | null,
+  ): Promise<Periodo> {
+    const periodo = await manager.findOne(Periodo, {
       where: { id: periodoId },
       relations: ['gestion'],
     });
     if (!periodo) {
       throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
     }
+    if (periodo.estado !== EstadoPeriodo.ABIERTO) {
+      throw new BadRequestException(
+        'Solo se pueden cerrar períodos abiertos',
+      );
+    }
 
-    await this.repositorioPeriodo.update(
-      { gestionId: periodo.gestionId, estado: EstadoGestion.ABIERTA },
-      { estado: EstadoGestion.CERRADA },
-    );
+    const resumen = await this.resumenPeriodo(manager, periodo.id);
+    const librosSinCerrar = Number(resumen.librosSinCerrar ?? 0);
+    if (librosSinCerrar > 0) {
+      throw new ConflictException(
+        `No se puede cerrar el período: ${librosSinCerrar} libro(s) de calificaciones siguen abiertos. Ciérrelos primero.`,
+      );
+    }
 
-    periodo.estado = EstadoGestion.ABIERTA;
-    return this.repositorioPeriodo.save(periodo);
+    periodo.estado = EstadoPeriodo.CERRADO;
+    periodo.cerradoEn = new Date();
+    await manager.save(periodo);
+
+    await this.registrarActa(manager, {
+      periodoId: periodo.id,
+      accion: AccionCierrePeriodo.CERRAR,
+      motivo: dto.motivo ?? motivo ?? null,
+      usuarioId,
+      resumen,
+    });
+
+    return periodo;
   }
 
-  async cerrarPeriodo(periodoId: number): Promise<Periodo> {
-    const periodo = await this.repositorioPeriodo.findOne({ where: { id: periodoId } });
-    if (!periodo) {
-      throw new NotFoundException(`Período con ID ${periodoId} no encontrado`);
-    }
-    periodo.estado = EstadoGestion.CERRADA;
-    return this.repositorioPeriodo.save(periodo);
+  private async registrarActa(
+    manager: EntityManager,
+    datos: {
+      periodoId: number;
+      accion: AccionCierrePeriodo;
+      motivo: string | null;
+      usuarioId: number | null;
+      resumen: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    const acta = manager.create(CierrePeriodo, {
+      periodoId: datos.periodoId,
+      accion: datos.accion,
+      motivo: datos.motivo,
+      autorizadoPor: datos.usuarioId,
+      resumen: datos.resumen,
+    });
+    await manager.save(acta);
+  }
+
+  /**
+   * Conteos del período para el acta. `librosSinCerrar` es la condición que
+   * impide cerrar el período.
+   */
+  private async resumenPeriodo(
+    manager: EntityManager,
+    periodoId: number,
+  ): Promise<Record<string, unknown>> {
+    const [fila] = await manager.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM materias_impartidas
+            WHERE periodo_id = $1) AS "materiasImpartidas",
+         (SELECT COUNT(*)::int FROM libros_calificaciones lc
+            JOIN materias_impartidas mi ON mi.id = lc.materia_impartida_id
+           WHERE mi.periodo_id = $1) AS "libros",
+         (SELECT COUNT(*)::int FROM libros_calificaciones lc
+            JOIN materias_impartidas mi ON mi.id = lc.materia_impartida_id
+           WHERE mi.periodo_id = $1 AND lc.estado = 'cerrado') AS "librosCerrados",
+         (SELECT COUNT(*)::int FROM libros_calificaciones lc
+            JOIN materias_impartidas mi ON mi.id = lc.materia_impartida_id
+           WHERE mi.periodo_id = $1 AND lc.estado <> 'cerrado') AS "librosSinCerrar",
+         (SELECT COUNT(*)::int FROM inscripciones_materia im
+            JOIN materias_impartidas mi ON mi.id = im.materia_impartida_id
+           WHERE mi.periodo_id = $1) AS "inscripciones"`,
+      [periodoId],
+    );
+
+    return fila ?? {};
   }
 }

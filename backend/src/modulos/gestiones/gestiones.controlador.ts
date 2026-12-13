@@ -9,12 +9,20 @@ import {
   Query,
   UseGuards,
   ParseIntPipe,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { Request } from 'express';
 import { ServicioGestiones } from './gestiones.servicio';
 import { CrearGestionDto } from './dto/crear-gestion.dto';
 import { ActualizarGestionDto } from './dto/actualizar-gestion.dto';
-import { CrearPeriodoDto, ActualizarPeriodoDto } from './dto/periodo.dto';
+import {
+  CrearPeriodoDto,
+  ActualizarPeriodoDto,
+  CerrarPeriodoDto,
+  ReabrirPeriodoDto,
+  ArchivarPeriodoDto,
+} from './dto/periodo.dto';
 import { EstadoGestion } from '../../entidades/enumeraciones/estado-gestion.enumeracion';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
@@ -23,6 +31,11 @@ import { GuardaRoles } from '../autenticacion/guarda-roles';
 @Controller('gestiones')
 export class ControladorGestiones {
   constructor(private readonly servicioGestiones: ServicioGestiones) {}
+
+  private usuarioId(peticion: Request): number | null {
+    const usuario = (peticion as Request & { user?: { id?: number } }).user;
+    return usuario?.id ?? null;
+  }
 
   @Post()
   @UseGuards(GuardaJwt, GuardaRoles)
@@ -80,8 +93,8 @@ export class ControladorGestiones {
   @Post(':id/cerrar')
   @UseGuards(GuardaJwt, GuardaRoles)
   @ApiBearerAuth()
-  cerrar(@Param('id', ParseIntPipe) id: number) {
-    return this.servicioGestiones.cerrar(id);
+  cerrar(@Param('id', ParseIntPipe) id: number, @Req() peticion: Request) {
+    return this.servicioGestiones.cerrar(id, this.usuarioId(peticion));
   }
 
   @Post(':id/establecer-actual')
@@ -125,17 +138,65 @@ export class ControladorGestiones {
     return this.servicioGestiones.eliminarPeriodo(periodoId);
   }
 
+  @Get('periodos/:periodoId/actas')
+  @UseGuards(GuardaJwt, GuardaRoles)
+  @ApiBearerAuth()
+  obtenerActas(@Param('periodoId', ParseIntPipe) periodoId: number) {
+    return this.servicioGestiones.obtenerActas(periodoId);
+  }
+
   @Post('periodos/:periodoId/abrir')
   @UseGuards(GuardaJwt, GuardaRoles)
   @ApiBearerAuth()
-  abrirPeriodo(@Param('periodoId', ParseIntPipe) periodoId: number) {
-    return this.servicioGestiones.abrirPeriodo(periodoId);
+  abrirPeriodo(
+    @Param('periodoId', ParseIntPipe) periodoId: number,
+    @Req() peticion: Request,
+  ) {
+    return this.servicioGestiones.abrirPeriodo(periodoId, this.usuarioId(peticion));
   }
 
   @Post('periodos/:periodoId/cerrar')
   @UseGuards(GuardaJwt, GuardaRoles)
   @ApiBearerAuth()
-  cerrarPeriodo(@Param('periodoId', ParseIntPipe) periodoId: number) {
-    return this.servicioGestiones.cerrarPeriodo(periodoId);
+  cerrarPeriodo(
+    @Param('periodoId', ParseIntPipe) periodoId: number,
+    @Body() dto: CerrarPeriodoDto,
+    @Req() peticion: Request,
+  ) {
+    return this.servicioGestiones.cerrarPeriodo(
+      periodoId,
+      dto,
+      this.usuarioId(peticion),
+    );
+  }
+
+  @Post('periodos/:periodoId/reabrir')
+  @UseGuards(GuardaJwt, GuardaRoles)
+  @ApiBearerAuth()
+  reabrirPeriodo(
+    @Param('periodoId', ParseIntPipe) periodoId: number,
+    @Body() dto: ReabrirPeriodoDto,
+    @Req() peticion: Request,
+  ) {
+    return this.servicioGestiones.reabrirPeriodo(
+      periodoId,
+      dto,
+      this.usuarioId(peticion),
+    );
+  }
+
+  @Post('periodos/:periodoId/archivar')
+  @UseGuards(GuardaJwt, GuardaRoles)
+  @ApiBearerAuth()
+  archivarPeriodo(
+    @Param('periodoId', ParseIntPipe) periodoId: number,
+    @Body() dto: ArchivarPeriodoDto,
+    @Req() peticion: Request,
+  ) {
+    return this.servicioGestiones.archivarPeriodo(
+      periodoId,
+      dto,
+      this.usuarioId(peticion),
+    );
   }
 }

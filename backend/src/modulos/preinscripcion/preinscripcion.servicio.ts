@@ -11,7 +11,8 @@ import { Grupo } from '../../entidades/grupo.entidad';
 import { GrupoEstudiante } from '../../entidades/grupo-estudiante.entidad';
 import { Turno } from '../../entidades/turno.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
-import { Gestion, EstadoGestion } from '../../entidades/gestion.entidad';
+import { Gestion } from '../../entidades/gestion.entidad';
+import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
 import { Calificacion } from '../../entidades/calificacion.entidad';
 import { DocumentoEmitido, TipoDocumento } from '../../entidades/documento-emitido.entidad';
@@ -1232,6 +1233,6 @@ export class ServicioPreinscripcion {
       return null;
     }
 
-    return gestion.periodos?.find(periodo => periodo.estado === EstadoGestion.ABIERTA) || null;
+    return gestion.periodos?.find(periodo => periodo.estado === EstadoPeriodo.ABIERTO) || null;
   }
 }

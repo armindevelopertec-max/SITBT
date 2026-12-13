@@ -397,6 +397,8 @@ export interface Gestion {
   actualizadoEn?: string;
 }
 
+export type EstadoPeriodo = 'borrador' | 'abierto' | 'cerrado' | 'archivado';
+
 export interface Periodo {
   id: number;
   gestionId: number;
@@ -404,10 +406,23 @@ export interface Periodo {
   nombre?: string | null;
   fechaInicio: string;
   fechaFin: string;
-  estado: 'abierta' | 'cerrada' | 'pendiente';
+  estado: EstadoPeriodo;
+  abiertoEn?: string | null;
+  cerradoEn?: string | null;
+  archivadoEn?: string | null;
   notas?: string | null;
   creadoEn?: string;
   actualizadoEn?: string;
+}
+
+export interface ActaPeriodo {
+  id: number;
+  periodoId: number;
+  accion: 'abrir' | 'cerrar' | 'reabrir' | 'archivar';
+  motivo?: string | null;
+  autorizadoPor?: number | null;
+  resumen?: Record<string, unknown> | null;
+  creadoEn: string;
 }
 
 export type EstadoHuella = 'activa' | 'inactiva';

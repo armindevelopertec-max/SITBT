@@ -6,11 +6,16 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 import { Gestion } from './gestion.entidad';
-import { EstadoGestion } from './enumeraciones/estado-gestion.enumeracion';
+import { EstadoPeriodo } from './enumeraciones/estado-periodo.enumeracion';
 
 @Entity('periodos')
+@Index('uq_periodos_un_abierto', ['estado'], {
+  unique: true,
+  where: "estado = 'abierto'",
+})
 export class Periodo {
   @PrimaryGeneratedColumn()
   id: number;
@@ -25,7 +30,7 @@ export class Periodo {
   @Column({ type: 'varchar', length: 10, name: 'numero' })
   numero: string;
 
-  @Column({ type: 'varchar', length: 50, nullable: true , name: 'nombre' })
+  @Column({ type: 'varchar', length: 50, nullable: true, name: 'nombre' })
   nombre: string;
 
   @Column({ type: 'date', name: 'fecha_inicio' })
@@ -35,11 +40,23 @@ export class Periodo {
   fechaFin: Date;
 
   @Column('enum', {
-    enum: EstadoGestion,
-    default: EstadoGestion.PENDIENTE,
+    enum: EstadoPeriodo,
+    default: EstadoPeriodo.BORRADOR,
     name: 'estado',
   })
-  estado: EstadoGestion;
+  estado: EstadoPeriodo;
+
+  /** Momento en que el período pasó a abierto (última apertura o reapertura). */
+  @Column({ type: 'timestamp', nullable: true, name: 'abierto_en' })
+  abiertoEn: Date | null;
+
+  /** Momento en que se cerró el período. */
+  @Column({ type: 'timestamp', nullable: true, name: 'cerrado_en' })
+  cerradoEn: Date | null;
+
+  /** Momento en que se archivó el período (estado final). */
+  @Column({ type: 'timestamp', nullable: true, name: 'archivado_en' })
+  archivadoEn: Date | null;
 
   @Column({ type: 'text', nullable: true, name: 'notas' })
   notas: string;

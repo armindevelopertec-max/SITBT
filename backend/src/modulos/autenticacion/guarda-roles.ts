@@ -98,8 +98,13 @@ export class GuardaRoles implements CanActivate {
     let accion = GuardaRoles.ACCION_POR_METODO[metodo] ?? AccionPermiso.LEER;
 
     // Los POST sobre un recurso concreto (por ejemplo /admision/5/verificar)
-    // se consideran actualizaciones y no creaciones.
-    if (metodo === 'POST' && resto.length > 0 && /^\d+$/.test(resto[0])) {
+    // se consideran actualizaciones y no creaciones. Las transiciones de los
+    // períodos (/gestiones/periodos/:id/abrir, etc.) también son updates.
+    if (
+      metodo === 'POST' &&
+      resto.length > 0 &&
+      (/^\d+$/.test(resto[0]) || resto[0] === 'periodos')
+    ) {
       accion = AccionPermiso.ACTUALIZAR;
     }
 

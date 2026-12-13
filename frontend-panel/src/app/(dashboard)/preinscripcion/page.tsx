@@ -190,7 +190,7 @@ export default function PaginaPreinscripcion() {
       const respuesta = await api.get('/gestiones/actual');
       if (respuesta.data) {
         setGestionActual(respuesta.data.anio);
-        const periodoAbierto = respuesta.data.periodos?.find((periodo: any) => periodo.estado === 'abierta');
+        const periodoAbierto = respuesta.data.periodos?.find((periodo: any) => periodo.estado === 'abierto');
         if (periodoAbierto) {
           setPeriodoActual(periodoAbierto.numero);
         }

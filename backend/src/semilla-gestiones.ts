@@ -7,7 +7,7 @@ import { DataSource } from 'typeorm';
  * Datos tomados del respaldo `backups/completo_20261101_130109/bd_sitbt.sql.gz`
  * (tablas `gestiones` y `periodos`):
  *
- *   2026  semestral  abierta   actual   (periodo I cerrado, periodo II abierta)
+ *   2026  semestral  abierta   actual   (periodo I cerrado, periodo II abierto)
  *   2027  semestral  cerrada
  *   2028  semestral  cerrada
  *
@@ -42,7 +42,7 @@ interface PeriodoSemilla {
   nombre: string;
   fechaInicio: string;
   fechaFin: string;
-  estado: 'abierta' | 'cerrada' | 'pendiente';
+  estado: 'borrador' | 'abierto' | 'cerrado' | 'archivado';
 }
 
 const GESTIONES: GestionSemilla[] = [
@@ -58,14 +58,14 @@ const GESTIONES: GestionSemilla[] = [
         nombre: 'Primer Semestre',
         fechaInicio: '2026-02-20',
         fechaFin: '2026-07-10',
-        estado: 'cerrada',
+        estado: 'cerrado',
       },
       {
         numero: 'II',
         nombre: 'Segundo Semestre',
         fechaInicio: '2026-07-20',
         fechaFin: '2026-12-11',
-        estado: 'abierta',
+        estado: 'abierto',
       },
     ],
   },
@@ -81,14 +81,14 @@ const GESTIONES: GestionSemilla[] = [
         nombre: 'Primer Semestre',
         fechaInicio: '2027-02-20',
         fechaFin: '2027-07-10',
-        estado: 'pendiente',
+        estado: 'borrador',
       },
       {
         numero: 'II',
         nombre: 'Segundo Semestre',
         fechaInicio: '2027-07-20',
         fechaFin: '2027-12-11',
-        estado: 'pendiente',
+        estado: 'borrador',
       },
     ],
   },
@@ -104,14 +104,14 @@ const GESTIONES: GestionSemilla[] = [
         nombre: 'Primer Semestre',
         fechaInicio: '2028-02-20',
         fechaFin: '2028-07-10',
-        estado: 'pendiente',
+        estado: 'borrador',
       },
       {
         numero: 'II',
         nombre: 'Segundo Semestre',
         fechaInicio: '2028-07-20',
         fechaFin: '2028-12-11',
-        estado: 'pendiente',
+        estado: 'borrador',
       },
     ],
   },

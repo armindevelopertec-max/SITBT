@@ -19,6 +19,7 @@ import { Turno } from '../../entidades/turno.entidad';
 import { Carrera } from '../../entidades/carrera.entidad';
 import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
+import { asegurarPeriodoEditable } from '../../comun/periodo.helper';
 import { Gestion } from '../../entidades/gestion.entidad';
 import { Inscripcion } from '../../entidades/inscripcion.entidad';
 import { MateriaImpartida } from '../../entidades/materia-impartida.entidad';
@@ -149,6 +150,24 @@ export class ServicioGrupos {
     return periodo;
   }
 
+  /**
+   * Verifica que el período del grupo permita cambios académicos. Los
+   * períodos cerrados o archivados quedan en solo lectura.
+   */
+  private async asegurarPeriodoDeGrupoEditable(
+    grupoId: number,
+    accion: string,
+  ): Promise<void> {
+    const grupo = await this.repositorioGrupo.findOne({ where: { id: grupoId } });
+    if (!grupo) {
+      throw new NotFoundException(`Grupo con ID ${grupoId} no encontrado`);
+    }
+    const periodo = await this.repositorioPeriodo.findOne({
+      where: { id: grupo.periodoId },
+    });
+    asegurarPeriodoEditable(periodo, accion);
+  }
+
   async crear(crearGrupoDto: CrearGrupoDto): Promise<Grupo> {
     const carrera = await this.repositorioCarrera.findOne({ where: { id: crearGrupoDto.carreraId } });
     if (!carrera) {
@@ -163,6 +182,7 @@ export class ServicioGrupos {
     const plan = await this.resolverPlanDeCarrera(crearGrupoDto.carreraId, crearGrupoDto.planEstudioId);
 
     const periodo = await this.resolverPeriodo(crearGrupoDto.periodoId);
+    asegurarPeriodoEditable(periodo, 'crear grupos');
     const gestion = periodo.gestion?.anio;
     if (!gestion) {
       throw new BadRequestException(`El periodo ${periodo.numero} no tiene una gestión asociada`);
@@ -241,6 +261,7 @@ export class ServicioGrupos {
 
     const capacidad = parseInt(dto.capacidad || '30', 10) || 30;
     const periodo = await this.resolverPeriodo(dto.periodoId);
+    asegurarPeriodoEditable(periodo, 'generar grupos');
     const gestion = periodo.gestion?.anio;
     if (!gestion) {
       throw new BadRequestException(`El periodo ${periodo.numero} no tiene una gestión asociada`);
@@ -558,6 +579,11 @@ export class ServicioGrupos {
       actualizarGrupoDto.periodoId != null
         ? await this.resolverPeriodo(actualizarGrupoDto.periodoId)
         : await this.resolverPeriodo(grupo.periodoId);
+    asegurarPeriodoEditable(periodo, 'actualizar grupos');
+    if (periodo.id !== grupo.periodoId) {
+      const periodoActual = await this.resolverPeriodo(grupo.periodoId);
+      asegurarPeriodoEditable(periodoActual, 'mover grupos de período');
+    }
     const gestion = periodo.gestion?.anio ?? grupo.gestion;
 
     const nuevaCombinacion = {
@@ -614,6 +640,7 @@ export class ServicioGrupos {
   }
 
   async cambiarEstado(id: number, estado: EstadoGrupo): Promise<Grupo> {
+    await this.asegurarPeriodoDeGrupoEditable(id, 'cambiar el estado de un grupo');
     const grupo = await this.repositorioGrupo.findOne({ where: { id } });
     if (!grupo) {
       throw new NotFoundException(`Grupo con ID ${id} no encontrado`);
@@ -625,6 +652,7 @@ export class ServicioGrupos {
   }
 
   async eliminar(id: number): Promise<void> {
+    await this.asegurarPeriodoDeGrupoEditable(id, 'eliminar un grupo');
     const grupo = await this.repositorioGrupo.findOne({ where: { id } });
     if (!grupo) {
       throw new NotFoundException(`Grupo con ID ${id} no encontrado`);
@@ -639,6 +667,7 @@ export class ServicioGrupos {
   }
 
   async agregarEstudiante(grupoId: number, estudianteId: number): Promise<GrupoEstudiante> {
+    await this.asegurarPeriodoDeGrupoEditable(grupoId, 'agregar estudiantes al grupo');
     const ejecutor = this.fuenteDatos.createQueryRunner();
     await ejecutor.connect();
     await ejecutor.startTransaction();
@@ -696,6 +725,7 @@ export class ServicioGrupos {
   }
 
   async eliminarEstudiante(grupoId: number, estudianteId: number): Promise<void> {
+    await this.asegurarPeriodoDeGrupoEditable(grupoId, 'retirar estudiantes del grupo');
     const ejecutor = this.fuenteDatos.createQueryRunner();
     await ejecutor.connect();
     await ejecutor.startTransaction();
@@ -731,6 +761,8 @@ export class ServicioGrupos {
     estudianteId: number,
     grupoDestinoId: number,
   ): Promise<GrupoEstudiante> {
+    await this.asegurarPeriodoDeGrupoEditable(grupoId, 'trasladar estudiantes');
+    await this.asegurarPeriodoDeGrupoEditable(grupoDestinoId, 'trasladar estudiantes');
     const ejecutor = this.fuenteDatos.createQueryRunner();
     await ejecutor.connect();
     await ejecutor.startTransaction();
@@ -890,6 +922,7 @@ export class ServicioGrupos {
   }> {
     const origen = await this.resolverPeriodo(dto.periodoOrigenId);
     const destino = await this.resolverPeriodo(dto.periodoDestinoId);
+    asegurarPeriodoEditable(destino, 'clonar grupos');
 
     if (origen.id === destino.id) {
       throw new BadRequestException('El periodo de origen y destino deben ser distintos');

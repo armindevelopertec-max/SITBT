@@ -459,7 +459,7 @@ export default function PaginaEditarEstudiante() {
                   error={errores.gestionAdmision}
                   opciones={periodos.map(p => ({
                     value: `${p.gestion.anio}-${p.periodo.numero}`,
-                    etiqueta: `${p.periodo.numero}/${p.gestion.anio}${p.periodo.estado === 'abierta' ? ' ★' : ''}`,
+                    etiqueta: `${p.periodo.numero}/${p.gestion.anio}${p.periodo.estado === 'abierto' ? ' ★' : ''}`,
                   }))}
                   placeholder="Seleccionar período..."
                 />

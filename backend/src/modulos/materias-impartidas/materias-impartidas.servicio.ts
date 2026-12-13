@@ -43,6 +43,10 @@ import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad
 import { Personal, EstadoPersonal } from '../../entidades/personal.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
 import {
+  asegurarPeriodoAbierto,
+  asegurarPeriodoEditable,
+} from '../../comun/periodo.helper';
+import {
   ServicioCalculoAcademico,
   NOTA_APROBACION,
 } from './calculo-academico.servicio';
@@ -117,6 +121,7 @@ export class ServicioMateriasImpartidas {
     if (!periodo) {
       throw new NotFoundException(`Periodo con ID ${dto.periodoId} no encontrado`);
     }
+    asegurarPeriodoEditable(periodo, 'generar materias impartidas');
     const gestion = periodo.gestion?.anio;
     if (!gestion) {
       throw new BadRequestException('El periodo no tiene una gestión asociada');
@@ -185,6 +190,7 @@ export class ServicioMateriasImpartidas {
     if (!grupo) {
       throw new NotFoundException(`Grupo con ID ${dto.grupoId} no encontrado`);
     }
+    asegurarPeriodoEditable(grupo.periodo, 'crear materias impartidas');
     const materia = await this.repositorioMateria.findOne({ where: { id: dto.materiaId } });
     if (!materia) {
       throw new NotFoundException(`Materia con ID ${dto.materiaId} no encontrada`);
@@ -426,6 +432,7 @@ export class ServicioMateriasImpartidas {
   // ---------------------------------------------------------------------------
 
   async asignarDocente(id: number, dto: AsignarDocenteDto): Promise<MateriaImpartida> {
+    await this.asegurarPeriodoEditableDeMateria(id, 'asignar docentes');
     const materiaImpartida = await this.obtenerEntidad(id);
     const libro = await this.asegurarLibro(id);
     if (libro.estado === EstadoLibro.CERRADO) {
@@ -476,6 +483,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async finalizarAsignacion(id: number, asignacionId: number): Promise<MateriaImpartida> {
+    await this.asegurarPeriodoEditableDeMateria(id, 'finalizar asignaciones');
     await this.obtenerEntidad(id);
     const asignacion = await this.repositorioAsignacion.findOne({
       where: { id: asignacionId, materiaImpartidaId: id },
@@ -494,6 +502,7 @@ export class ServicioMateriasImpartidas {
   // ---------------------------------------------------------------------------
 
   async inscribirEstudiante(id: number, dto: InscribirEstudianteDto): Promise<any> {
+    await this.asegurarPeriodoEditableDeMateria(id, 'inscribir estudiantes');
     const materiaImpartida = await this.obtenerEntidad(id);
     const estudiante = await this.repositorioEstudiante.findOne({ where: { id: dto.estudianteId } });
     if (!estudiante) {
@@ -521,6 +530,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async retirarEstudiante(id: number, inscripcionMateriaId: number): Promise<any> {
+    await this.asegurarPeriodoEditableDeMateria(id, 'retirar estudiantes');
     await this.obtenerEntidad(id);
     const inscripcion = await this.repositorioInscripcionMateria.findOne({
       where: { id: inscripcionMateriaId, materiaImpartidaId: id },
@@ -541,6 +551,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async sincronizarEstudiantesDeMateria(id: number): Promise<{ creadas: number }> {
+    await this.asegurarPeriodoEditableDeMateria(id, 'sincronizar estudiantes');
     const materiaImpartida = await this.obtenerEntidad(id);
     const creadas = await this.sincronizarInscripciones(id, materiaImpartida.grupoId);
     return { creadas };
@@ -552,6 +563,14 @@ export class ServicioMateriasImpartidas {
    * el estudiante aparezca de inmediato en el libro de notas.
    */
   async sincronizarEstudianteEnGrupo(grupoId: number, estudianteId: number): Promise<number> {
+    const grupo = await this.repositorioGrupo.findOne({
+      where: { id: grupoId },
+      relations: ['periodo'],
+    });
+    if (grupo?.periodo) {
+      asegurarPeriodoEditable(grupo.periodo, 'sincronizar estudiantes del grupo');
+    }
+
     const materias = await this.repositorioMateriaImpartida.find({ where: { grupoId } });
     if (materias.length === 0) {
       return 0;
@@ -640,6 +659,7 @@ export class ServicioMateriasImpartidas {
     dto: RegistrarCalificacionDto,
     usuarioId: number | null,
   ): Promise<Calificacion> {
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'registrar calificaciones');
     const libro = await this.asegurarLibro(id);
     if (libro.estado === EstadoLibro.CERRADO) {
       throw new BadRequestException('El libro está cerrado; reábralo con autorización para modificar notas');
@@ -773,6 +793,10 @@ export class ServicioMateriasImpartidas {
     usuarioId: number | null,
     motivo: string | null = null,
   ): Promise<Calificacion> {
+    await this.asegurarPeriodoAbiertoDeMateria(
+      materiaImpartidaId,
+      'registrar la nota definitiva',
+    );
     if (!Number.isInteger(nota) || nota < 0 || nota > 100) {
       throw new BadRequestException(
         'La nota definitiva debe ser un número entero entre 0 y 100',
@@ -879,6 +903,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async cerrarLibro(id: number, dto: CerrarLibroDto, usuarioId: number | null): Promise<any> {
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'cerrar el libro de calificaciones');
     const libro = await this.asegurarLibro(id);
     if (libro.estado === EstadoLibro.CERRADO) {
       throw new BadRequestException('El libro ya está cerrado');
@@ -918,6 +943,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async reabrirLibro(id: number, dto: ReabrirLibroDto, usuarioId: number | null): Promise<any> {
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'reabrir el libro de calificaciones');
     const libro = await this.asegurarLibro(id);
     if (libro.estado !== EstadoLibro.CERRADO) {
       throw new BadRequestException('Solo se pueden reabrir libros cerrados');
@@ -996,6 +1022,28 @@ export class ServicioMateriasImpartidas {
       throw new NotFoundException(`Materia impartida con ID ${id} no encontrada`);
     }
     return entidad;
+  }
+
+  private async asegurarPeriodoEditableDeMateria(
+    id: number,
+    accion: string,
+  ): Promise<void> {
+    const materia = await this.obtenerEntidad(id);
+    const periodo = await this.repositorioPeriodo.findOne({
+      where: { id: materia.periodoId },
+    });
+    asegurarPeriodoEditable(periodo, accion);
+  }
+
+  private async asegurarPeriodoAbiertoDeMateria(
+    id: number,
+    accion: string,
+  ): Promise<void> {
+    const materia = await this.obtenerEntidad(id);
+    const periodo = await this.repositorioPeriodo.findOne({
+      where: { id: materia.periodoId },
+    });
+    asegurarPeriodoAbierto(periodo, accion);
   }
 
   private async asegurarLibro(materiaImpartidaId: number): Promise<LibroCalificaciones> {

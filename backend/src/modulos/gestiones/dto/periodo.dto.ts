@@ -1,13 +1,11 @@
 import {
   IsString,
   IsOptional,
-  IsEnum,
-  IsInt,
   IsDateString,
   MaxLength,
+  MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { EstadoGestion } from '../../../entidades/enumeraciones/estado-gestion.enumeracion';
 
 export class CrearPeriodoDto {
   @ApiProperty({ example: 'I' })
@@ -28,11 +26,6 @@ export class CrearPeriodoDto {
   @ApiProperty({ example: '2025-07-10' })
   @IsDateString()
   fechaFin: string;
-
-  @ApiPropertyOptional({ enum: EstadoGestion, default: EstadoGestion.PENDIENTE })
-  @IsEnum(EstadoGestion)
-  @IsOptional()
-  estado?: EstadoGestion;
 
   @ApiPropertyOptional()
   @IsString()
@@ -63,13 +56,32 @@ export class ActualizarPeriodoDto {
   @IsOptional()
   fechaFin?: string;
 
-  @ApiPropertyOptional({ enum: EstadoGestion })
-  @IsEnum(EstadoGestion)
-  @IsOptional()
-  estado?: EstadoGestion;
-
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
   notas?: string;
+}
+
+export class CerrarPeriodoDto {
+  @ApiPropertyOptional({ example: 'Cierre del primer semestre' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
+  motivo?: string;
+}
+
+export class ReabrirPeriodoDto {
+  @ApiProperty({ example: 'Corrección de notas por error de carga' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
+  motivo: string;
+}
+
+export class ArchivarPeriodoDto {
+  @ApiPropertyOptional({ example: 'Actas consolidadas y firmadas' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
+  motivo?: string;
 }
