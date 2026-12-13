@@ -241,6 +241,8 @@ export default function PaginaMateriasPlan() {
     );
   }
 
+  const esHistorico = plan?.estado === 'historico';
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
@@ -249,7 +251,7 @@ export default function PaginaMateriasPlan() {
         </Boton>
         <Migas elementos={[
           { etiqueta: 'Configuración', href: '/configuracion' },
-          { etiqueta: 'Planes de Estudio', href: '/planes-estudio' },
+          { etiqueta: 'Planes de Estudio', href: '/configuracion/planes-estudio' },
           { etiqueta: `${plan?.numeroRm} - ${plan?.carrera?.nombre || 'Cargando...'}` }
         ]} />
       </div>
@@ -269,6 +271,13 @@ export default function PaginaMateriasPlan() {
         </div>
       </div>
 
+      {esHistorico && (
+        <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 px-4 py-3 rounded-lg">
+          Este plan es histórico: la malla está congelada y no se puede modificar.
+          Cree una nueva versión desde la pantalla del plan para hacer cambios.
+        </div>
+      )}
+
       {errores.submit && (
         <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 text-red-700 dark:text-red-300 px-4 py-3 rounded-lg">
           {errores.submit}
@@ -284,10 +293,12 @@ export default function PaginaMateriasPlan() {
               <p className="text-sm mb-4">
                 Comienza agregando materias a los semestres.
               </p>
-              <Boton onClick={() => iniciarAgregar(1)}>
-                <Plus className="w-4 h-4 mr-2" />
-                Agregar Materias al Semestre 1
-              </Boton>
+              {!esHistorico && (
+                <Boton onClick={() => iniciarAgregar(1)}>
+                  <Plus className="w-4 h-4 mr-2" />
+                  Agregar Materias al Semestre 1
+                </Boton>
+              )}
             </ContenidoTarjeta>
           </Tarjeta>
         ) : (
@@ -306,7 +317,7 @@ export default function PaginaMateriasPlan() {
                         {materiasSemestre.length} materia{materiasSemestre.length !== 1 ? 's' : ''}
                       </span>
                       <Insignia variante="contorno">{totalHoras} horas/semana</Insignia>
-                      {!estaAgregando && (
+                      {!estaAgregando && !esHistorico && (
                         <Boton tamano="pequeno" variante="contorno" onClick={() => iniciarAgregar(semestre)}>
                           <Plus className="w-4 h-4 mr-1" />
                           Agregar
@@ -450,14 +461,18 @@ export default function PaginaMateriasPlan() {
                               )}
                             </CeldaTabla>
                             <CeldaTabla className="text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <Boton variante="fantasma" tamano="icono" onClick={() => iniciarEdicionMateria(materiaPlan)}>
-                                  <Edit2 className="w-4 h-4" />
-                                </Boton>
-                                <Boton variante="fantasma" tamano="icono" onClick={() => eliminarMateria(materiaPlan.id)}>
-                                  <Trash2 className="w-4 h-4 text-red-500" />
-                                </Boton>
-                              </div>
+                              {esHistorico ? (
+                                <span className="text-muted-foreground text-sm">-</span>
+                              ) : (
+                                <div className="flex items-center justify-end gap-1">
+                                  <Boton variante="fantasma" tamano="icono" onClick={() => iniciarEdicionMateria(materiaPlan)}>
+                                    <Edit2 className="w-4 h-4" />
+                                  </Boton>
+                                  <Boton variante="fantasma" tamano="icono" onClick={() => eliminarMateria(materiaPlan.id)}>
+                                    <Trash2 className="w-4 h-4 text-red-500" />
+                                  </Boton>
+                                </div>
+                              )}
                             </CeldaTabla>
                           </FilaTabla>
                         ))}

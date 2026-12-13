@@ -6,13 +6,12 @@ import { Migas } from '@/componentes/iu/migas';
 import { BuscadorFiltro } from '@/componentes/iu/barra-filtros';
 import { Tarjeta, ContenidoTarjeta, EncabezadoTarjeta, TituloTarjeta } from '@/componentes/iu/tarjeta';
 import { Boton } from '@/componentes/iu/boton';
-import { Entrada } from '@/componentes/iu/entrada';
 import { Selector } from '@/componentes/iu/selector';
 import { Insignia } from '@/componentes/iu/insignia';
 import { Tabla, CuerpoTabla, CeldaTabla, CeldaEncabezado, EncabezadoTabla, FilaTabla } from '@/componentes/iu/tabla';
 import { ModalConfirmacion } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
-import { Search, Plus, Edit2, Trash2, Loader2, BookOpen } from 'lucide-react';
+import { Plus, Edit2, Trash2, Loader2, BookOpen, GitBranch } from 'lucide-react';
 
 interface PlanEstudio {
   id: number;
@@ -20,6 +19,7 @@ interface PlanEstudio {
   numeroRm: string;
   fechaRm: string;
   estado: 'vigente' | 'historico';
+  version: number;
   notas: string | null;
   carrera?: { id: number; codigo: string; nombre: string };
   creadoEn: string;
@@ -52,8 +52,8 @@ export default function PaginaPlanesEstudio() {
   const obtenerPlanes = async () => {
     try {
       const parametros = new URLSearchParams();
-      if (filtroCarrera) parametros.append('careerId', filtroCarrera);
-      if (filtroEstado) parametros.append('status', filtroEstado);
+      if (filtroCarrera) parametros.append('carreraId', filtroCarrera);
+      if (filtroEstado) parametros.append('estado', filtroEstado);
 
       const respuesta = await api.get(`/planes-estudio?${parametros.toString()}`);
       setPlanes(respuesta.data.datos?.data || respuesta.data.datos || []);
@@ -164,6 +164,7 @@ export default function PaginaPlanesEstudio() {
           <Tabla>
             <EncabezadoTabla>
               <FilaTabla>
+                <CeldaEncabezado>Versión</CeldaEncabezado>
                 <CeldaEncabezado>RM</CeldaEncabezado>
                 <CeldaEncabezado>Fecha RM</CeldaEncabezado>
                 <CeldaEncabezado>Carrera</CeldaEncabezado>
@@ -174,13 +175,14 @@ export default function PaginaPlanesEstudio() {
             <CuerpoTabla>
               {planesFiltrados.length === 0 ? (
                 <FilaTabla>
-                  <CeldaTabla colSpan={5} className="text-center py-8 text-muted-foreground">
+                  <CeldaTabla colSpan={6} className="text-center py-8 text-muted-foreground">
                     No se encontraron planes de estudio
                   </CeldaTabla>
                 </FilaTabla>
               ) : (
                 planesFiltrados.map((plan) => (
                   <FilaTabla key={plan.id}>
+                    <CeldaTabla className="font-medium">v{plan.version}</CeldaTabla>
                     <CeldaTabla className="font-medium">{plan.numeroRm}</CeldaTabla>
                     <CeldaTabla>{new Date(plan.fechaRm).toLocaleDateString()}</CeldaTabla>
                     <CeldaTabla>{plan.carrera?.nombre || '-'}</CeldaTabla>
@@ -191,11 +193,19 @@ export default function PaginaPlanesEstudio() {
                     </CeldaTabla>
                     <CeldaTabla>
                       <div className="flex items-center gap-2">
-                        <Boton variante="fantasma" tamano="icono" onClick={() => router.push(`/planes-estudio/${plan.id}`)}>
+                        <Boton variante="fantasma" tamano="icono" onClick={() => router.push(`/configuracion/planes-estudio/${plan.id}`)}>
                           <Edit2 className="w-4 h-4" />
                         </Boton>
-                        <Boton variante="fantasma" tamano="icono" onClick={() => router.push(`/planes-estudio/${plan.id}/materias`)}>
+                        <Boton variante="fantasma" tamano="icono" onClick={() => router.push(`/configuracion/planes-estudio/${plan.id}/materias`)}>
                           <BookOpen className="w-4 h-4" />
+                        </Boton>
+                        <Boton
+                          variante="fantasma"
+                          tamano="icono"
+                          title="Crear nueva versión de la malla"
+                          onClick={() => router.push(`/configuracion/planes-estudio/${plan.id}/nueva-version`)}
+                        >
+                          <GitBranch className="w-4 h-4" />
                         </Boton>
                         <Boton variante="fantasma" tamano="icono" onClick={() => { setPlanEliminando(plan); setModalEliminarAbierto(true); }}>
                           <Trash2 className="w-4 h-4 text-red-500" />

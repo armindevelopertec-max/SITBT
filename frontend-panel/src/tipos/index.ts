@@ -101,6 +101,7 @@ export interface PlanEstudio {
   numeroRm: string;
   fechaRm: string;
   estado: string;
+  version: number;
   notas?: string | null;
   carrera?: Carrera;
   creadoEn?: string;

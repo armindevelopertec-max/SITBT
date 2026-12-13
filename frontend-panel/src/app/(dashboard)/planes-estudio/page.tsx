@@ -20,6 +20,7 @@ interface PlanEstudio {
   numeroRm: string;
   fechaRm: string;
   estado: 'vigente' | 'historico';
+  version: number;
   notas: string | null;
   carrera?: { id: number; codigo: string; nombre: string };
   creadoEn: string;
@@ -52,8 +53,8 @@ export default function PaginaPlanesEstudio() {
   const obtenerPlanes = async () => {
     try {
       const parametros = new URLSearchParams();
-      if (filtroCarrera) parametros.append('careerId', filtroCarrera);
-      if (filtroEstado) parametros.append('status', filtroEstado);
+      if (filtroCarrera) parametros.append('carreraId', filtroCarrera);
+      if (filtroEstado) parametros.append('estado', filtroEstado);
 
       const respuesta = await api.get(`/planes-estudio?${parametros.toString()}`);
       setPlanes(respuesta.data.datos?.data || respuesta.data.datos || []);
@@ -181,7 +182,7 @@ export default function PaginaPlanesEstudio() {
               ) : (
                 planesFiltrados.map((plan) => (
                   <FilaTabla key={plan.id}>
-                    <CeldaTabla className="font-medium">{plan.numeroRm}</CeldaTabla>
+                    <CeldaTabla className="font-medium">v{plan.version} · {plan.numeroRm}</CeldaTabla>
                     <CeldaTabla>{new Date(plan.fechaRm).toLocaleDateString()}</CeldaTabla>
                     <CeldaTabla>{plan.carrera?.nombre || '-'}</CeldaTabla>
                     <CeldaTabla>

@@ -14,6 +14,7 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ServicioPlanesEstudio } from './planes-estudio.servicio';
 import { CrearPlanEstudioDto } from './dto/crear-plan-estudio.dto';
 import { ActualizarPlanEstudioDto } from './dto/actualizar-plan-estudio.dto';
+import { NuevaVersionPlanEstudioDto } from './dto/nueva-version-plan-estudio.dto';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
 import { EstadoPlanEstudio } from '../../entidades/plan-estudio.entidad';
@@ -28,6 +29,14 @@ export class ControladorPlanesEstudio {
   @Post()
   crear(@Body() crearPlanEstudioDto: CrearPlanEstudioDto) {
     return this.servicioPlanesEstudio.crear(crearPlanEstudioDto);
+  }
+
+  @Post(':id/nueva-version')
+  nuevaVersion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: NuevaVersionPlanEstudioDto,
+  ) {
+    return this.servicioPlanesEstudio.nuevaVersion(id, dto);
   }
 
   @Get()

@@ -8,7 +8,7 @@ import { Boton } from '@/componentes/iu/boton';
 import { Entrada } from '@/componentes/iu/entrada';
 import { Selector } from '@/componentes/iu/selector';
 import { api } from '@/libreria/api';
-import { ArrowLeft, Save, Loader2 } from 'lucide-react';
+import { ArrowLeft, GitBranch, Save, Loader2 } from 'lucide-react';
 
 interface Carrera {
   id: number;
@@ -22,6 +22,7 @@ interface PlanEstudio {
   numeroRm: string;
   fechaRm: string;
   estado: 'vigente' | 'historico';
+  version: number;
   notas: string | null;
 }
 
@@ -36,6 +37,8 @@ export default function PaginaEditarPlan() {
   const [carreras, setCarreras] = useState<Carrera[]>([]);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [noEncontrado, setNoEncontrado] = useState(false);
+  const [versionPlan, setVersionPlan] = useState<number | null>(null);
+  const [esHistorico, setEsHistorico] = useState(false);
 
   const [datosFormulario, setDatosFormulario] = useState({
     carreraId: '',
@@ -65,6 +68,8 @@ export default function PaginaEditarPlan() {
     try {
       const respuesta = await api.get(`/planes-estudio/${idPlan}`);
       const plan: PlanEstudio = respuesta.data;
+      setVersionPlan(plan.version);
+      setEsHistorico(plan.estado === 'historico');
       setDatosFormulario({
         carreraId: plan.carreraId.toString(),
         numeroRm: plan.numeroRm,
@@ -136,7 +141,7 @@ export default function PaginaEditarPlan() {
           </Boton>
           <Migas elementos={[
             { etiqueta: 'Configuración', href: '/configuracion' },
-            { etiqueta: 'Planes de Estudio', href: '/planes-estudio' },
+            { etiqueta: 'Planes de Estudio', href: '/configuracion/planes-estudio' },
             { etiqueta: 'Editar Plan' }
           ]} />
         </div>
@@ -161,8 +166,30 @@ export default function PaginaEditarPlan() {
       </div>
 
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">Editar Plan de Estudio</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold text-foreground">Editar Plan de Estudio</h1>
+          {versionPlan != null && (
+            <span className="text-sm font-medium px-2 py-1 rounded bg-muted text-muted-foreground">
+              v{versionPlan}
+            </span>
+          )}
+        </div>
+        <Boton
+          variante="contorno"
+          type="button"
+          onClick={() => router.push(`/configuracion/planes-estudio/${idPlan}/nueva-version`)}
+        >
+          <GitBranch className="w-4 h-4 mr-2" />
+          Nueva versión
+        </Boton>
       </div>
+
+      {esHistorico && (
+        <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 px-4 py-3 rounded-lg">
+          Este plan es histórico y su malla está congelada. Para cambiar materias o la RM,
+          cree una nueva versión.
+        </div>
+      )}
 
       <form onSubmit={enviarFormulario} className="space-y-6">
         <Tarjeta variante="conBorde">
@@ -179,7 +206,7 @@ export default function PaginaEditarPlan() {
                   error={errores.carreraId}
                   opciones={carreras.map(c => ({ value: c.id.toString(), etiqueta: c.nombre }))}
                   placeholder={cargandoDatos ? 'Cargando...' : 'Seleccionar carrera...'}
-                  disabled={cargandoDatos}
+                  disabled={cargandoDatos || esHistorico}
                 />
               </div>
               <div>
@@ -189,6 +216,7 @@ export default function PaginaEditarPlan() {
                   onChange={(e) => setDatosFormulario({ ...datosFormulario, numeroRm: e.target.value.toUpperCase() })}
                   error={errores.numeroRm}
                   placeholder="RM 2024/001"
+                  disabled={esHistorico}
                 />
               </div>
             </div>
@@ -201,6 +229,7 @@ export default function PaginaEditarPlan() {
                   value={datosFormulario.fechaRm}
                   onChange={(e) => setDatosFormulario({ ...datosFormulario, fechaRm: e.target.value })}
                   error={errores.fechaRm}
+                  disabled={esHistorico}
                 />
               </div>
               <div>

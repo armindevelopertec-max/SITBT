@@ -1,11 +1,23 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  Not,
+  Repository,
+} from 'typeorm';
 import { PlanEstudio, EstadoPlanEstudio } from '../../entidades/plan-estudio.entidad';
 import { MateriaPlan } from '../../entidades/materia-plan.entidad';
 import { Materia } from '../../entidades/materia.entidad';
 import { CrearPlanEstudioDto } from './dto/crear-plan-estudio.dto';
 import { ActualizarPlanEstudioDto } from './dto/actualizar-plan-estudio.dto';
+import { NuevaVersionPlanEstudioDto } from './dto/nueva-version-plan-estudio.dto';
 
 @Injectable()
 export class ServicioPlanesEstudio {
@@ -16,11 +28,111 @@ export class ServicioPlanesEstudio {
     private repositorioMateriaPlan: Repository<MateriaPlan>,
     @InjectRepository(Materia)
     private repositorioMateria: Repository<Materia>,
+    private readonly fuenteDatos: DataSource,
   ) {}
 
   async crear(crearPlanEstudioDto: CrearPlanEstudioDto): Promise<PlanEstudio> {
-    const planEstudio = this.repositorioPlanEstudio.create(crearPlanEstudioDto);
-    return this.repositorioPlanEstudio.save(planEstudio);
+    const ejecutor = this.fuenteDatos.createQueryRunner();
+    await ejecutor.connect();
+    await ejecutor.startTransaction();
+    try {
+      await this.validarRmDisponible(
+        ejecutor.manager,
+        crearPlanEstudioDto.carreraId,
+        crearPlanEstudioDto.numeroRm,
+      );
+
+      const estado = crearPlanEstudioDto.estado ?? EstadoPlanEstudio.VIGENTE;
+      if (estado === EstadoPlanEstudio.VIGENTE) {
+        await this.marcarVigentesComoHistoricos(
+          ejecutor.manager,
+          crearPlanEstudioDto.carreraId,
+        );
+      }
+
+      const version = await this.siguienteVersion(
+        ejecutor.manager,
+        crearPlanEstudioDto.carreraId,
+      );
+
+      const planEstudio = ejecutor.manager.create(PlanEstudio, {
+        carreraId: crearPlanEstudioDto.carreraId,
+        numeroRm: crearPlanEstudioDto.numeroRm,
+        fechaRm: this.aFecha(crearPlanEstudioDto.fechaRm),
+        estado,
+        notas: crearPlanEstudioDto.notas,
+        version,
+      });
+
+      const guardado = await ejecutor.manager.save(planEstudio);
+      await ejecutor.commitTransaction();
+      return this.obtenerUno(guardado.id);
+    } catch (error) {
+      await ejecutor.rollbackTransaction();
+      throw error;
+    } finally {
+      await ejecutor.release();
+    }
+  }
+
+  /**
+   * Publica una nueva versión de la malla a partir de un plan existente.
+   * La versión origen queda como histórico y la nueva queda vigente. Las
+   * materias se copian (incluidos sus prerrequisitos) salvo que se indique lo
+   * contrario.
+   */
+  async nuevaVersion(
+    id: number,
+    dto: NuevaVersionPlanEstudioDto,
+  ): Promise<PlanEstudio> {
+    const ejecutor = this.fuenteDatos.createQueryRunner();
+    await ejecutor.connect();
+    await ejecutor.startTransaction();
+    try {
+      const origen = await ejecutor.manager.findOne(PlanEstudio, {
+        where: { id },
+      });
+      if (!origen) {
+        throw new NotFoundException(`Plan de estudio con ID ${id} no encontrado`);
+      }
+
+      await this.validarRmDisponible(
+        ejecutor.manager,
+        origen.carreraId,
+        dto.numeroRm,
+      );
+      await this.marcarVigentesComoHistoricos(
+        ejecutor.manager,
+        origen.carreraId,
+      );
+
+      const version = await this.siguienteVersion(
+        ejecutor.manager,
+        origen.carreraId,
+      );
+
+      const nueva = ejecutor.manager.create(PlanEstudio, {
+        carreraId: origen.carreraId,
+        numeroRm: dto.numeroRm,
+        fechaRm: this.aFecha(dto.fechaRm),
+        estado: EstadoPlanEstudio.VIGENTE,
+        notas: dto.notas,
+        version,
+      });
+      const guardada = await ejecutor.manager.save(nueva);
+
+      if (dto.copiarMaterias !== false) {
+        await this.clonarMaterias(ejecutor.manager, origen.id, guardada.id);
+      }
+
+      await ejecutor.commitTransaction();
+      return this.obtenerUno(guardada.id);
+    } catch (error) {
+      await ejecutor.rollbackTransaction();
+      throw error;
+    } finally {
+      await ejecutor.release();
+    }
   }
 
   async obtenerTodos(
@@ -43,6 +155,7 @@ export class ServicioPlanesEstudio {
 
     const [datos, total] = await consulta
       .orderBy('planEstudio.fechaRm', 'DESC')
+      .addOrderBy('planEstudio.version', 'DESC')
       .skip((pagina - 1) * limite)
       .take(limite)
       .getManyAndCount();
@@ -72,22 +185,125 @@ export class ServicioPlanesEstudio {
     };
   }
 
-  async actualizar(id: number, actualizarPlanEstudioDto: ActualizarPlanEstudioDto): Promise<PlanEstudio> {
+  async actualizar(
+    id: number,
+    actualizarPlanEstudioDto: ActualizarPlanEstudioDto,
+  ): Promise<PlanEstudio> {
     const planEstudio = await this.obtenerUno(id);
-    Object.assign(planEstudio, actualizarPlanEstudioDto);
-    return this.repositorioPlanEstudio.save(planEstudio);
+
+    if (
+      actualizarPlanEstudioDto.carreraId !== undefined &&
+      actualizarPlanEstudioDto.carreraId !== planEstudio.carreraId
+    ) {
+      throw new BadRequestException(
+        'No se puede cambiar la carrera de un plan de estudio; cree una nueva versión en la carrera correcta',
+      );
+    }
+
+    if (planEstudio.estado === EstadoPlanEstudio.HISTORICO) {
+      const numeroRmCambiado =
+        actualizarPlanEstudioDto.numeroRm !== undefined &&
+        actualizarPlanEstudioDto.numeroRm !== planEstudio.numeroRm;
+      const fechaRmCambiada =
+        actualizarPlanEstudioDto.fechaRm !== undefined &&
+        this.aFechaTexto(actualizarPlanEstudioDto.fechaRm) !==
+          this.aFechaTexto(planEstudio.fechaRm);
+
+      if (numeroRmCambiado || fechaRmCambiada) {
+        throw new BadRequestException(
+          'Un plan histórico no se puede modificar; cree una nueva versión de la malla',
+        );
+      }
+    }
+
+    const ejecutor = this.fuenteDatos.createQueryRunner();
+    await ejecutor.connect();
+    await ejecutor.startTransaction();
+    try {
+      if (actualizarPlanEstudioDto.numeroRm) {
+        await this.validarRmDisponible(
+          ejecutor.manager,
+          planEstudio.carreraId,
+          actualizarPlanEstudioDto.numeroRm,
+          planEstudio.id,
+        );
+      }
+
+      if (actualizarPlanEstudioDto.estado === EstadoPlanEstudio.VIGENTE) {
+        await this.marcarVigentesComoHistoricos(
+          ejecutor.manager,
+          planEstudio.carreraId,
+          planEstudio.id,
+        );
+      }
+
+      const cambios: Partial<PlanEstudio> = {};
+      if (actualizarPlanEstudioDto.carreraId !== undefined) {
+        cambios.carreraId = actualizarPlanEstudioDto.carreraId;
+      }
+      if (actualizarPlanEstudioDto.numeroRm !== undefined) {
+        cambios.numeroRm = actualizarPlanEstudioDto.numeroRm;
+      }
+      if (actualizarPlanEstudioDto.fechaRm !== undefined) {
+        cambios.fechaRm = this.aFecha(actualizarPlanEstudioDto.fechaRm);
+      }
+      if (actualizarPlanEstudioDto.estado !== undefined) {
+        cambios.estado = actualizarPlanEstudioDto.estado;
+      }
+      if (actualizarPlanEstudioDto.notas !== undefined) {
+        cambios.notas = actualizarPlanEstudioDto.notas;
+      }
+      Object.assign(planEstudio, cambios);
+
+      await ejecutor.manager.save(planEstudio);
+      await ejecutor.commitTransaction();
+      return this.obtenerUno(planEstudio.id);
+    } catch (error) {
+      await ejecutor.rollbackTransaction();
+      throw error;
+    } finally {
+      await ejecutor.release();
+    }
   }
 
   async eliminar(id: number): Promise<void> {
     const planEstudio = await this.obtenerUno(id);
-    await this.repositorioPlanEstudio.remove(planEstudio);
+    const [referencias] = await this.fuenteDatos.query(
+      `SELECT
+         (SELECT COUNT(*) FROM estudiantes WHERE plan_estudio_id = $1)::int AS estudiantes,
+         (SELECT COUNT(*) FROM grupos WHERE plan_estudio_id = $1)::int AS grupos,
+         (SELECT COUNT(*) FROM procesos_convalidacion
+            WHERE plan_origen_id = $1 OR plan_destino_id = $1)::int AS convalidaciones,
+         (SELECT COUNT(*)
+            FROM materias_impartidas mi
+            JOIN materias_plan mp ON mp.id = mi.materia_plan_id
+           WHERE mp.plan_estudio_id = $1)::int AS materias_impartidas`,
+      [id],
+    );
+
+    const total =
+      Number(referencias?.estudiantes ?? 0) +
+      Number(referencias?.grupos ?? 0) +
+      Number(referencias?.convalidaciones ?? 0) +
+      Number(referencias?.materias_impartidas ?? 0);
+
+    if (total > 0) {
+      throw new ConflictException(
+        'El plan tiene registros asociados (estudiantes, grupos, materias impartidas o convalidaciones); archívelo como histórico en lugar de eliminarlo',
+      );
+    }
+
+    await this.fuenteDatos.transaction(async (manager) => {
+      await manager.delete(MateriaPlan, { planEstudioId: id });
+      await manager.remove(planEstudio);
+    });
   }
 
   async buscarPorCarrera(carreraId: number): Promise<PlanEstudio[]> {
     return this.repositorioPlanEstudio.find({
       where: { carreraId },
       relations: ['carrera'],
-      order: { fechaRm: 'DESC' },
+      order: { fechaRm: 'DESC', version: 'DESC' },
     });
   }
 
@@ -95,7 +311,7 @@ export class ServicioPlanesEstudio {
     return this.repositorioPlanEstudio.find({
       where: { estado: EstadoPlanEstudio.VIGENTE },
       relations: ['carrera'],
-      order: { fechaRm: 'DESC' },
+      order: { fechaRm: 'DESC', version: 'DESC' },
     });
   }
 
@@ -103,7 +319,7 @@ export class ServicioPlanesEstudio {
     return this.repositorioPlanEstudio.find({
       where: { carreraId, estado: EstadoPlanEstudio.VIGENTE },
       relations: ['carrera'],
-      order: { fechaRm: 'DESC' },
+      order: { fechaRm: 'DESC', version: 'DESC' },
     });
   }
 
@@ -135,6 +351,9 @@ export class ServicioPlanesEstudio {
   }
 
   async agregarMateria(planId: number, materiaId: number, semestre: number, horasSemanales: number, prerrequisitoId?: number): Promise<MateriaPlan> {
+    const plan = await this.obtenerUno(planId);
+    this.validarPlanEditable(plan);
+
     const existente = await this.repositorioMateriaPlan.findOne({
       where: { planEstudioId: planId, materiaId },
     });
@@ -194,6 +413,18 @@ export class ServicioPlanesEstudio {
     if (!materiaPlan) {
       throw new NotFoundException(`MateriaPlan con ID ${materiaPlanId} no encontrado`);
     }
+    const plan = await this.obtenerUno(materiaPlan.planEstudioId);
+    this.validarPlanEditable(plan);
+
+    const dependientes = await this.repositorioMateriaPlan.count({
+      where: { planEstudioId: materiaPlan.planEstudioId, prerrequisitoId: materiaPlanId },
+    });
+    if (dependientes > 0) {
+      throw new BadRequestException(
+        'No se puede quitar la materia porque es prerrequisito de otras materias del plan',
+      );
+    }
+
     await this.repositorioMateriaPlan.remove(materiaPlan);
   }
 
@@ -204,6 +435,9 @@ export class ServicioPlanesEstudio {
     if (!materiaPlan) {
       throw new NotFoundException(`MateriaPlan con ID ${materiaPlanId} no encontrado`);
     }
+    const plan = await this.obtenerUno(materiaPlan.planEstudioId);
+    this.validarPlanEditable(plan);
+
     await this.validarPrerrequisito(materiaPlan.planEstudioId, semestre, prerrequisitoId);
     materiaPlan.semestre = semestre;
     materiaPlan.horasSemanales = horasSemanales;
@@ -233,5 +467,113 @@ export class ServicioPlanesEstudio {
     return this.repositorioMateria.find({
       order: { nombre: 'ASC' },
     });
+  }
+
+  private validarPlanEditable(plan: PlanEstudio): void {
+    if (plan.estado === EstadoPlanEstudio.HISTORICO) {
+      throw new BadRequestException(
+        'La malla de un plan histórico no se puede modificar; cree una nueva versión',
+      );
+    }
+  }
+
+  private async validarRmDisponible(
+    manager: EntityManager,
+    carreraId: number,
+    numeroRm: string,
+    excluirId?: number,
+  ): Promise<void> {
+    const criterio: FindOptionsWhere<PlanEstudio> = { carreraId, numeroRm };
+    if (excluirId) {
+      criterio.id = Not(excluirId);
+    }
+    const existente = await manager.findOne(PlanEstudio, { where: criterio });
+    if (existente) {
+      throw new BadRequestException(
+        `Ya existe un plan con la RM ${numeroRm} para esta carrera`,
+      );
+    }
+  }
+
+  private async siguienteVersion(
+    manager: EntityManager,
+    carreraId: number,
+  ): Promise<number> {
+    const resultado = await manager
+      .createQueryBuilder(PlanEstudio, 'plan')
+      .select('COALESCE(MAX(plan.version), 0)', 'maximo')
+      .where('plan.carreraId = :carreraId', { carreraId })
+      .getRawOne<{ maximo: string }>();
+
+    return Number(resultado?.maximo ?? 0) + 1;
+  }
+
+  private async marcarVigentesComoHistoricos(
+    manager: EntityManager,
+    carreraId: number,
+    exceptoId?: number,
+  ): Promise<void> {
+    const criterio: FindOptionsWhere<PlanEstudio> = {
+      carreraId,
+      estado: EstadoPlanEstudio.VIGENTE,
+    };
+    if (exceptoId) {
+      criterio.id = Not(exceptoId);
+    }
+    await manager.update(PlanEstudio, criterio, {
+      estado: EstadoPlanEstudio.HISTORICO,
+    });
+  }
+
+  private async clonarMaterias(
+    manager: EntityManager,
+    origenId: number,
+    destinoId: number,
+  ): Promise<void> {
+    const materias = await manager.find(MateriaPlan, {
+      where: { planEstudioId: origenId },
+      order: { semestre: 'ASC', id: 'ASC' },
+    });
+
+    const copiasPorOrigen = new Map<number, MateriaPlan>();
+    for (const materia of materias) {
+      const copia = manager.create(MateriaPlan, {
+        planEstudioId: destinoId,
+        materiaId: materia.materiaId,
+        semestre: materia.semestre,
+        horasSemanales: materia.horasSemanales,
+        prerrequisitoId: null,
+      });
+      copiasPorOrigen.set(materia.id, await manager.save(copia));
+    }
+
+    // Segunda pasada: traducir los prerrequisitos a los ids de la nueva versión.
+    for (const materia of materias) {
+      if (materia.prerrequisitoId == null) {
+        continue;
+      }
+      const copia = copiasPorOrigen.get(materia.id);
+      const copiaPrerrequisito = copiasPorOrigen.get(materia.prerrequisitoId);
+      if (!copia || !copiaPrerrequisito) {
+        continue;
+      }
+      copia.prerrequisitoId = copiaPrerrequisito.id;
+      await manager.save(copia);
+    }
+  }
+
+  private aFecha(valor: Date | string): Date {
+    if (valor instanceof Date) {
+      return valor;
+    }
+    return new Date(`${valor}T00:00:00`);
+  }
+
+  /** Normaliza una fecha (Date o string ISO) a `YYYY-MM-DD` para comparar. */
+  private aFechaTexto(valor: Date | string): string {
+    if (valor instanceof Date) {
+      return valor.toISOString().slice(0, 10);
+    }
+    return valor.slice(0, 10);
   }
 }
