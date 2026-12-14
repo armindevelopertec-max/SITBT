@@ -184,4 +184,48 @@ export class AutenticacionServicio {
     }
     return usuario;
   }
+
+  async cambiarContrasena(
+    usuarioId: number,
+    contrasenaActual: string,
+    nuevaContrasena: string,
+  ): Promise<void> {
+    if (!contrasenaActual || !nuevaContrasena) {
+      throw new BadRequestException(
+        'La contraseña actual y la nueva contraseña son obligatorias',
+      );
+    }
+
+    const usuario = await (this.repositorioUsuario.findOne as any)({
+      where: { id: usuarioId },
+    });
+
+    if (!usuario) {
+      throw new BadRequestException('Usuario no encontrado');
+    }
+
+    const contrasenaValida = await bcrypt.compare(
+      contrasenaActual,
+      usuario.contrasenaHash,
+    );
+
+    if (!contrasenaValida) {
+      throw new BadRequestException('La contraseña actual es incorrecta');
+    }
+
+    if (nuevaContrasena.length < 6) {
+      throw new BadRequestException(
+        'La nueva contraseña debe tener al menos 6 caracteres',
+      );
+    }
+
+    if (contrasenaActual === nuevaContrasena) {
+      throw new BadRequestException(
+        'La nueva contraseña debe ser diferente a la actual',
+      );
+    }
+
+    usuario.contrasenaHash = await bcrypt.hash(nuevaContrasena, 10);
+    await this.repositorioUsuario.save(usuario);
+  }
 }

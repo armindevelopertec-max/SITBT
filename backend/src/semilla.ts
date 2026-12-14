@@ -1,14 +1,6 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Persona } from './entidades/persona.entidad';
-import { Usuario } from './entidades/usuario.entidad';
-import { Rol } from './entidades/rol.entidad';
-import { UsuarioRol } from './entidades/usuario-rol.entidad';
-import { ConfiguracionInstitucional } from './entidades/configuracion-institucional.entidad';
-import { Estudiante } from './entidades/estudiante.entidad';
-import { Carrera } from './entidades/carrera.entidad';
-import { PlanEstudio } from './entidades/plan-estudio.entidad';
 
 const fuenteDatos = new DataSource({
   type: 'postgres',
@@ -17,7 +9,7 @@ const fuenteDatos = new DataSource({
   username: process.env.DB_USERNAME || 'sitbt',
   password: process.env.DB_PASSWORD || 'sitbt_password',
   database: process.env.DB_DATABASE || 'sitbt_db',
-  entities: [Persona, Usuario, Rol, UsuarioRol, ConfiguracionInstitucional, Estudiante, Carrera, PlanEstudio],
+  entities: [__dirname + '/entidades/*.entidad.{ts,js}'],
   synchronize: true,
 });
 

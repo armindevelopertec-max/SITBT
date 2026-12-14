@@ -36,9 +36,9 @@ export default function InstitutoPage() {
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
             <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold text-foreground mb-3 sm:mb-4">
-              {institucion?.nombre || 'Instituto Tecnológico Boliviano de Tecnología'}
+              {institucion.nombre}
             </h1>
-            <p className="text-lg sm:text-xl text-primary">{institucion?.lema || 'Conectando Mentes, Impulsando el Progreso'}</p>
+            <p className="text-lg sm:text-xl text-primary">{institucion.lema}</p>
           </div>
         </div>
       </section>
@@ -50,8 +50,7 @@ export default function InstitutoPage() {
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4 sm:mb-6">Sobre Nosotros</h2>
               <p className="text-muted-foreground mb-6">
-                El {institucion?.nombre || 'Instituto Tecnológico Boliviano de Tecnología'} (ITBT) es una institución 
-                educativa dedicada a la formación técnica profesional en Bolivia.
+                El {institucion.nombre} es una institución educativa dedicada a la formación técnica profesional en Bolivia.
               </p>
               <p className="text-muted-foreground mb-6">
                 Con autorización del Ministerio de Educación, ofrecemos programas técnicos superiores 

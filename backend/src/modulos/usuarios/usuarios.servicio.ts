@@ -48,6 +48,7 @@ export class ServicioUsuarios {
     pagina = 1,
     limite = 20,
     estado?: EstadoUsuario,
+    personaId?: number,
   ): Promise<{ datos: Usuario[]; total: number; pagina: number; limite: number }> {
     const consulta = this.usuarioRepository
       .createQueryBuilder('usuario')
@@ -57,6 +58,10 @@ export class ServicioUsuarios {
 
     if (estado) {
       consulta.andWhere('usuario.estado = :estado', { estado: estado });
+    }
+
+    if (personaId) {
+      consulta.andWhere('usuario.personaId = :personaId', { personaId });
     }
 
     const [datos, total] = await consulta

@@ -138,16 +138,16 @@ export default function HomePage() {
       </nav>
 
       {/* Carrusel principal */}
-      <section id="inicio" data-section className="relative h-[65vh] min-h-[500px] overflow-hidden">
+      <section id="inicio" data-section className="relative h-[65vh] min-h-[500px] overflow-hidden bg-background">
         {imagenesHeroe.map((imagen, indice) => (
           <div
             key={indice}
             className={`absolute inset-0 transition-opacity duration-1000 ${indice === diapositivaActual ? 'opacity-100' : 'opacity-0'}`}
           >
-            <div className="absolute inset-0 z-10">
+            <div className="absolute inset-0 opacity-30">
               <img src={imagen.url} alt="" className="w-full h-full object-cover" />
             </div>
-            <div className="absolute inset-0 bg-black/60 z-10" />
+            <div className="absolute inset-0 bg-black/40" />
 
             <div className="relative z-20 h-full flex items-center justify-center text-center">
               <div className="max-w-4xl px-4 sm:px-6">
@@ -196,7 +196,7 @@ export default function HomePage() {
               Formación <span className="text-primary">Técnica</span> de Excelencia
             </h2>
             <p className="text-xl text-muted-foreground">
-              {institucion?.lema || 'Conectando Mentes, Impulsando el Progreso'}
+              {institucion.lema}
             </p>
           </div>
 
@@ -363,28 +363,28 @@ export default function HomePage() {
             <div>
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground mb-4 sm:mb-6">Encuéntranos</h2>
               <p className="text-muted-foreground mb-8">
-                Estamos ubicados en una zona de fácil acceso en la ciudad de {institucion?.ciudad || 'El Alto'}.
+                Estamos ubicados en una zona de fácil acceso en la ciudad de {institucion.ciudad}.
               </p>
               <div className="space-y-6">
                 <div className="flex items-start gap-4">
                   <MapPin className="w-6 h-6 text-primary mt-1" />
                   <div>
                     <h4 className="font-semibold text-foreground">Dirección</h4>
-                    <p className="text-muted-foreground">{institucion?.direccion || 'Av. de los Heroes, Z. Ferropetrol N.- 11'}, {institucion?.ciudad || 'El Alto'}</p>
+                    <p className="text-muted-foreground">{institucion.direccion}, {institucion.ciudad}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-4">
                   <Phone className="w-6 h-6 text-primary mt-1" />
                   <div>
                     <h4 className="font-semibold text-foreground">Teléfono</h4>
-                    <p className="text-muted-foreground">{institucion?.telefono || '7525247'}</p>
+                    <p className="text-muted-foreground">{institucion.telefono}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-4">
                   <Mail className="w-6 h-6 text-primary mt-1" />
                   <div>
                     <h4 className="font-semibold text-foreground">Correo</h4>
-                    <p className="text-muted-foreground">{institucion?.correo || 'ITBT@edu.bo'}</p>
+                    <p className="text-muted-foreground">{institucion.correo}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-4">
@@ -417,7 +417,7 @@ export default function HomePage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-6">¿Listo para comenzar tu carrera técnica?</h2>
           <p className="text-xl text-muted-foreground mb-8">
-            Inscríbete ahora y forma parte del {institucion?.nombre || 'Instituto Tecnológico Boliviano de Tecnología'}
+            Inscríbete ahora y forma parte del {institucion.nombre}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link href="/admision/pre-registro" className="px-8 py-4 bg-primary text-primary-foreground font-semibold rounded-lg hover:bg-primary/90 transition-all">

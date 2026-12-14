@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiPublica } from '@/libreria/api';
-import { Carrera, CrearAdmisionDto } from '@/tipos';
+import { CrearAdmisionDto } from '@/tipos';
+import { carreras } from '@/datos/carreras';
 import { GraduationCap, AlertCircle, CheckCircle, Loader2, ArrowRight, FileText, User, BookOpen, Phone, Mail } from 'lucide-react';
 import Link from 'next/link';
 
@@ -12,7 +13,6 @@ function FormularioPreRegistro() {
   const parametrosBusqueda = useSearchParams();
   const carreraPreseleccionada = parametrosBusqueda.get('carrera');
 
-  const [carreras, setCarreras] = useState<Carrera[]>([]);
   const [cargando, setCargando] = useState(false);
   const [exito, setExito] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,19 +38,7 @@ function FormularioPreRegistro() {
     origen: 'web',
   });
 
-  useEffect(() => {
-    const obtenerCarreras = async () => {
-      try {
-        const respuesta = await apiPublica.get<{ datos: Carrera[] }>('/carreras', {
-          params: { estado: 'activo' },
-        });
-        setCarreras(respuesta.data.datos);
-      } catch (error) {
-        console.error('Error al obtener carreras:', error);
-      }
-    };
-    obtenerCarreras();
-  }, []);
+
 
   const cambiarCampo = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;

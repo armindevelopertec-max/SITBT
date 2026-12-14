@@ -89,4 +89,19 @@ export class ControladorAutenticacion {
   async obtenerPerfil(@Req() peticion: PeticionAutenticada) {
     return this.autenticacionServicio.obtenerPerfil(peticion.user.id);
   }
+
+  @Post('cambiar-contrasena')
+  @UseGuards(GuardaJwt)
+  @ApiBearerAuth()
+  async cambiarContrasena(
+    @Req() peticion: PeticionAutenticada,
+    @Body() cuerpo: { contrasenaActual: string; nuevaContrasena: string },
+  ) {
+    await this.autenticacionServicio.cambiarContrasena(
+      peticion.user.id,
+      cuerpo.contrasenaActual,
+      cuerpo.nuevaContrasena,
+    );
+    return { mensaje: 'Contraseña actualizada exitosamente' };
+  }
 }

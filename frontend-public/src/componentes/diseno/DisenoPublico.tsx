@@ -13,8 +13,7 @@ export default function DisenoPublico({ children }: { children: React.ReactNode 
   const pathname = usePathname();
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
 
-  const logoUrl = institucion?.logoUrl;
-  const nombreInstitucion = institucion?.nombreCorto || 'ITBT';
+  const nombreInstitucion = institucion.nombre;
 
   const elementosNav = [
     { href: '/', etiqueta: 'Inicio' },
@@ -30,20 +29,18 @@ export default function DisenoPublico({ children }: { children: React.ReactNode 
         <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <Link href="/" className="flex items-center gap-3 group">
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt={nombreInstitucion}
-                  className="h-9 w-9 object-contain transition-transform group-hover:scale-105"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-              ) : (
-                <GraduationCap className="w-9 h-9 text-primary" />
-              )}
+              <img
+                src={institucion.logoUrl}
+                alt={nombreInstitucion}
+                className="h-9 w-9 object-contain transition-transform group-hover:scale-105"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
               <div className="flex flex-col">
-                <span className="text-lg font-bold text-foreground tracking-tight leading-tight">{nombreInstitucion}</span>
+                <span className="text-sm sm:text-base font-bold text-foreground tracking-tight leading-tight max-w-[14rem] sm:max-w-none">
+                  {nombreInstitucion}
+                </span>
                 <span className="text-xs text-primary tracking-wider">TÉCNICO SUPERIOR</span>
               </div>
             </Link>
@@ -136,28 +133,24 @@ export default function DisenoPublico({ children }: { children: React.ReactNode 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-12">
             <div className="sm:col-span-2 lg:col-span-1">
               <div className="flex items-center gap-3 mb-6">
-                {logoUrl ? (
-                  <img
-                    src={logoUrl}
-                    alt={nombreInstitucion}
-                    className="h-8 w-8 object-contain"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  <GraduationCap className="w-8 h-8 text-primary" />
-                )}
+                <img
+                  src={institucion.logoUrl}
+                  alt={nombreInstitucion}
+                  className="h-8 w-8 object-contain"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
                 <div className="flex flex-col">
                   <span className="text-base lg:text-lg font-bold text-foreground leading-tight">{nombreInstitucion}</span>
                   <span className="text-xs text-primary tracking-wider">TÉCNICO SUPERIOR</span>
                 </div>
               </div>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                {institucion?.nombre || 'Instituto Tecnológico Boliviano de Tecnología'}
+                {institucion.nombre}
               </p>
               <p className="text-muted-foreground text-sm mt-2">
-                {institucion?.ciudad || 'El Alto'}, {institucion?.pais || 'Bolivia'}
+                {institucion.ciudad}, {institucion.pais}
               </p>
             </div>
 
@@ -183,15 +176,15 @@ export default function DisenoPublico({ children }: { children: React.ReactNode 
               <ul className="space-y-3 text-sm text-muted-foreground">
                 <li className="flex items-start gap-3">
                   <MapPin className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                  <span>{institucion?.direccion || 'Av. de los Heroes, Z. Ferropetrol'}</span>
+                  <span>{institucion.direccion}</span>
                 </li>
                 <li className="flex items-center gap-3">
                   <Phone className="w-4 h-4 flex-shrink-0" />
-                  <span>{institucion?.telefono || '7525247'}</span>
+                  <span>{institucion.telefono}</span>
                 </li>
                 <li className="flex items-center gap-3">
                   <Mail className="w-4 h-4 flex-shrink-0" />
-                  <span>{institucion?.correo || 'ITBT@edu.bo'}</span>
+                  <span>{institucion.correo}</span>
                 </li>
               </ul>
             </div>

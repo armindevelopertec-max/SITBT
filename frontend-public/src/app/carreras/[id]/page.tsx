@@ -1,43 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { apiPublica } from '@/libreria/api';
 import { GraduationCap, Clock, Award, FileText, ArrowRight, ChevronLeft } from 'lucide-react';
-import { usarInstitucion } from '@/contextos/ContextoInstitucional';
-
-interface Carrera {
-  id: number;
-  codigo: string;
-  nombre: string;
-  area: string;
-  titulo: string;
-  descripcion: string;
-  horasCarga: number;
-  estado: string;
-}
-
-interface Prerrequisito {
-  codigo: string;
-  nombre: string;
-}
-
-interface MateriaPlan {
-  id: number;
-  semestre: number;
-  horasSemanales: number;
-  codigo: string | null;
-  nombre: string | null;
-  prerrequisito: Prerrequisito | null;
-}
-
-interface PlanEstudio {
-  id: number;
-  numeroRm: string;
-  fechaRm: string;
-  estado: string;
-}
+import { obtenerCarreraPorId } from '@/datos/carreras';
 
 const formatearFecha = (fecha: string): string => {
   if (!fecha) return '';
@@ -48,53 +14,8 @@ const formatearFecha = (fecha: string): string => {
 
 export default function PaginaDetalleCarrera() {
   const parametros = useParams();
-  const { institucion } = usarInstitucion();
-  const [carrera, setCarrera] = useState<Carrera | null>(null);
-  const [plan, setPlan] = useState<PlanEstudio | null>(null);
-  const [materias, setMaterias] = useState<MateriaPlan[]>([]);
-  const [cargando, setCargando] = useState(true);
-
-  const idCarrera = parseInt(parametros.id as string);
-
-  useEffect(() => {
-    const obtenerDatos = async () => {
-      try {
-        const [respuestaCarrera, respuestaPlan] = await Promise.all([
-          apiPublica.get<{ datos: Carrera[] }>('/carreras', {
-            params: { estado: 'activo' },
-          }),
-          apiPublica.get<{ plan: PlanEstudio | null; materias: MateriaPlan[] }>(
-            `/planes-estudio/publico/carrera/${idCarrera}`,
-          ),
-        ]);
-
-        setCarrera(respuestaCarrera.data.datos.find((c) => c.id === idCarrera) || null);
-        setPlan(respuestaPlan.data.plan);
-        setMaterias(respuestaPlan.data.materias);
-      } catch (error) {
-        console.error('Error al obtener los datos de la carrera:', error);
-      } finally {
-        setCargando(false);
-      }
-    };
-    obtenerDatos();
-  }, [idCarrera]);
-
-  const materiasPorSemestre = materias.reduce<Record<number, MateriaPlan[]>>((acumulado, materia) => {
-    (acumulado[materia.semestre] ??= []).push(materia);
-    return acumulado;
-  }, {});
-  const semestres = Object.keys(materiasPorSemestre)
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  if (cargando) {
-    return (
-      <div className="bg-background min-h-screen flex items-center justify-center">
-        <div className="w-12 h-12 border-4 border-border border-t-primary rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const idCarrera = parseInt(String(parametros.id), 10);
+  const carrera = obtenerCarreraPorId(idCarrera);
 
   if (!carrera) {
     return (
@@ -109,9 +30,19 @@ export default function PaginaDetalleCarrera() {
     );
   }
 
+  const materiasPorSemestre = carrera.materias.reduce<Record<number, typeof carrera.materias>>(
+    (acumulado, materia) => {
+      (acumulado[materia.semestre] ??= []).push(materia);
+      return acumulado;
+    },
+    {},
+  );
+  const semestres = Object.keys(materiasPorSemestre)
+    .map(Number)
+    .sort((a, b) => a - b);
+
   return (
     <div className="bg-background">
-      {/* Encabezado */}
       <section className="relative h-64 sm:h-80 overflow-hidden bg-gradient-to-br from-card via-muted to-background">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute -right-16 -top-16 w-72 h-72 rounded-full bg-primary blur-3xl" />
@@ -128,7 +59,6 @@ export default function PaginaDetalleCarrera() {
         </div>
       </section>
 
-      {/* Información de la carrera */}
       <section className="bg-card py-8 sm:py-12 border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
@@ -153,7 +83,7 @@ export default function PaginaDetalleCarrera() {
                 <FileText className="w-5 h-5 sm:w-7 sm:h-7" />
               </div>
               <p className="text-muted-foreground text-xs sm:text-sm mb-1">Resolución</p>
-              <p className="text-foreground font-semibold text-xs sm:text-base">{plan?.numeroRm || '—'}</p>
+              <p className="text-foreground font-semibold text-xs sm:text-base">{carrera.plan.numeroRm}</p>
             </div>
             <div className="text-center">
               <div className="w-12 h-12 sm:w-14 sm:h-14 bg-primary/10 text-primary rounded-xl flex items-center justify-center mx-auto mb-2 sm:mb-3">
@@ -166,7 +96,6 @@ export default function PaginaDetalleCarrera() {
         </div>
       </section>
 
-      {/* Descripción */}
       <section className="bg-background py-10 sm:py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
@@ -176,18 +105,15 @@ export default function PaginaDetalleCarrera() {
         </div>
       </section>
 
-      {/* Plan de estudios */}
       {semestres.length > 0 && (
         <section className="bg-card py-12 sm:py-16 border-t border-border">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center mb-8 sm:mb-12">
               <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-3 sm:mb-4">Malla Curricular</h2>
-              {plan && (
-                <p className="text-muted-foreground text-sm sm:text-base">
-                  Resolución Ministerial: {plan.numeroRm}
-                  {plan.fechaRm ? ` del ${formatearFecha(plan.fechaRm)}` : ''}
-                </p>
-              )}
+              <p className="text-muted-foreground text-sm sm:text-base">
+                Resolución Ministerial: {carrera.plan.numeroRm}
+                {carrera.plan.fechaRm ? ` del ${formatearFecha(carrera.plan.fechaRm)}` : ''}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
@@ -224,7 +150,6 @@ export default function PaginaDetalleCarrera() {
         </section>
       )}
 
-      {/* Llamada a la acción */}
       <section className="bg-background py-12 sm:py-16 border-t border-border">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4">¿Interesado en esta carrera?</h2>

@@ -12,6 +12,7 @@ import { Persona, Genero } from '../../entidades/persona.entidad';
 import { Estudiante, EstadoMatriculaEstudiante, OrigenEstudiante } from '../../entidades/estudiante.entidad';
 import { Inscripcion } from '../../entidades/inscripcion.entidad';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
 import { Carrera } from '../../entidades/carrera.entidad';
 import { ConfiguracionInstitucional } from '../../entidades/configuracion-institucional.entidad';
 
@@ -148,7 +149,7 @@ export class ServicioAdmision {
     } as ActualizarAdmisionDto);
   }
 
-  async convertirAEstudiante(id: string, gestionAdmision: string): Promise<{ estudiante: Estudiante; persona: Persona }> {
+  async convertirAEstudiante(id: string, gestionAdmision: string, periodoIngresoId?: number): Promise<{ estudiante: Estudiante; persona: Persona }> {
     const solicitud = await this.obtenerUno(id);
 
     if (solicitud.estado === EstadoAdmision.CONVERTIDO) {
@@ -239,13 +240,28 @@ export class ServicioAdmision {
       throw new BadRequestException('No existe un plan de estudio vigente para la carrera seleccionada');
     }
 
+    let gestionIngreso = gestionAdmision;
+    let periodoIngresoIdFinal: number | undefined;
+    if (periodoIngresoId) {
+      const periodo = await this.repositorioEstudiante.manager.findOne(Periodo as any, {
+        where: { id: periodoIngresoId } as any,
+        relations: ['gestion'] as any,
+      }) as any;
+      if (!periodo) {
+        throw new BadRequestException('El período de ingreso seleccionado no existe');
+      }
+      periodoIngresoIdFinal = periodo.id;
+      gestionIngreso = String(periodo.gestion?.anio ?? gestionIngreso);
+    }
+
     const codigoInscripcion = await this.generarCodigoInscripcion(solicitud);
 
     const datosEstudiante: DeepPartial<Estudiante> = {
       personaId: persona.id,
       numeroTituloBachiller: undefined,
       fechaTituloBachiller: undefined,
-      gestionAdmision: gestionAdmision,
+      gestionAdmision: gestionIngreso,
+      periodoIngresoId: periodoIngresoIdFinal as any,
       numeroFolder: undefined,
       codigoInscripcion: codigoInscripcion,
       codigoFormulario01: undefined,

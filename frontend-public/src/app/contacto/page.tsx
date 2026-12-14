@@ -85,8 +85,8 @@ export default function ContactoPage() {
                   <div>
                     <h4 className="font-semibold text-foreground mb-1">Dirección</h4>
                     <p className="text-muted-foreground text-sm sm:text-base">
-                      {institucion?.direccion || 'Av. de los Heroes, Z. Ferropetrol N.- 11'}<br />
-                      {institucion?.ciudad || 'El Alto'}, Bolivia
+                      {institucion.direccion}<br />
+                      {institucion.ciudad}, Bolivia
                     </p>
                   </div>
                 </div>
@@ -97,7 +97,7 @@ export default function ContactoPage() {
                   </div>
                   <div>
                     <h4 className="font-semibold text-foreground mb-1">Teléfono</h4>
-                    <p className="text-muted-foreground text-sm sm:text-base">{institucion?.telefono || '7525247'}</p>
+                    <p className="text-muted-foreground text-sm sm:text-base">{institucion.telefono}</p>
                   </div>
                 </div>
 
@@ -107,7 +107,7 @@ export default function ContactoPage() {
                   </div>
                   <div>
                     <h4 className="font-semibold text-foreground mb-1">Correo</h4>
-                    <p className="text-muted-foreground text-sm sm:text-base">{institucion?.correo || 'ITBT@edu.bo'}</p>
+                    <p className="text-muted-foreground text-sm sm:text-base">{institucion.correo}</p>
                   </div>
                 </div>
 

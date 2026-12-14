@@ -75,6 +75,7 @@ const construirOpcionesPeriodo = (gestiones: Gestion[]): OpcionPeriodo[] =>
 const ETIQUETAS_ESTADO_NOTAS: Record<string, string> = {
   sin_iniciar: 'Sin iniciar',
   borrador: 'Sin iniciar',
+  abierto: 'En registro', // legado
   en_registro: 'En registro',
   pendiente_revision: 'Pendiente de revisión',
   cerrado: 'Cerrado',
@@ -84,6 +85,7 @@ const ETIQUETAS_ESTADO_NOTAS: Record<string, string> = {
 const VARIANTES_ESTADO_NOTAS: Record<string, 'predeterminado' | 'primario' | 'exito' | 'advertencia' | 'error' | 'contorno'> = {
   sin_iniciar: 'contorno',
   borrador: 'contorno',
+  abierto: 'primario', // legado
   en_registro: 'primario',
   pendiente_revision: 'advertencia',
   cerrado: 'exito',
@@ -325,9 +327,14 @@ export default function PaginaMateriasImpartidas() {
                       </Insignia>
                     </CeldaTabla>
                     <CeldaTabla>
-                      <Insignia variante={VARIANTES_ESTADO_NOTAS[fila.estadoNotas || 'sin_iniciar']}>
-                        {ETIQUETAS_ESTADO_NOTAS[fila.estadoNotas || 'sin_iniciar']}
-                      </Insignia>
+                      {(() => {
+                        const estado = fila.estadoNotas || 'sin_iniciar';
+                        return (
+                          <Insignia variante={VARIANTES_ESTADO_NOTAS[estado] || 'contorno'}>
+                            {ETIQUETAS_ESTADO_NOTAS[estado] || estado}
+                          </Insignia>
+                        );
+                      })()}
                     </CeldaTabla>
                     <CeldaTabla className="text-right">
                       <Boton

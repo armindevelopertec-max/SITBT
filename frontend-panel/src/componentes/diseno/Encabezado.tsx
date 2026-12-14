@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { etiquetaRol, colorRol, esDocentePuro, esEstudiantePuro, primerNombreUsuario } from '@/libreria/autenticacion';
-import { LogOut, Settings, ChevronDown, Menu, UserCircle } from 'lucide-react';
+import { Lock, LogOut, Settings, ChevronDown, Menu, UserCircle } from 'lucide-react';
 import { cn } from '@/libreria/utilidades';
 import { AvatarUsuario } from './AvatarUsuario';
 import { SelectorTema } from './SelectorTema';
+import ModalCambiarContrasena from '@/componentes/perfil/ModalCambiarContrasena';
 
 interface PropsEncabezado {
   titulo?: string;
@@ -17,6 +18,7 @@ interface PropsEncabezado {
 
 export default function Encabezado({ titulo, alHacerClicMenu }: PropsEncabezado) {
   const [desplegableAbierto, setDesplegableAbierto] = useState(false);
+  const [modalContrasenaAbierto, setModalContrasenaAbierto] = useState(false);
   const refDesplegable = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const { usuario, cerrarSesion } = usarAlmacenAutenticacion();
@@ -106,6 +108,16 @@ export default function Encabezado({ titulo, alHacerClicMenu }: PropsEncabezado)
                     <UserCircle className="w-4 h-4" />
                     Mi perfil
                   </Link>
+                  <button
+                    onClick={() => {
+                      setDesplegableAbierto(false);
+                      setModalContrasenaAbierto(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  >
+                    <Lock className="w-4 h-4" />
+                    Cambiar contraseña
+                  </button>
                   {!tienePortalPropio && (
                     <Link
                       href="/configuracion/institucion"
@@ -129,6 +141,11 @@ export default function Encabezado({ titulo, alHacerClicMenu }: PropsEncabezado)
           </div>
         </div>
       </div>
+
+      <ModalCambiarContrasena
+        abierto={modalContrasenaAbierto}
+        alCerrar={() => setModalContrasenaAbierto(false)}
+      />
     </header>
   );
 }

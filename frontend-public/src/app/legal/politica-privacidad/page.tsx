@@ -8,7 +8,7 @@ export default function PoliticaPrivacidadPage() {
 
         <h2 className="text-lg sm:text-xl font-semibold text-foreground mt-6 sm:mt-8 mb-3 sm:mb-4">1. Responsable del tratamiento</h2>
         <p className="text-muted-foreground mb-3 sm:mb-4 text-sm sm:text-base">
-          El Instituto Tecnológico Boliviano de Tecnología (ITBT), con domicilio en La Paz, Bolivia,
+          El Instituto Tecnológico Boliviana de Tecnología, con domicilio en El Alto, Bolivia,
           es el responsable del tratamiento de sus datos personales.
         </p>
 
@@ -50,8 +50,8 @@ export default function PoliticaPrivacidadPage() {
           Para ejercer sus derechos, puede contactarnos en:
         </p>
         <ul className="list-none text-muted-foreground space-y-1 sm:space-y-2 text-sm sm:text-base">
-          <li>Correo: privacidad@itbt.edu.bo</li>
-          <li>Teléfono: +591 2 7525247</li>
+          <li>Correo: informacion@instituto.edu.bo</li>
+          <li>Teléfono: +591 7525247</li>
         </ul>
       </div>
     </div>

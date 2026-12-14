@@ -93,6 +93,7 @@ interface DatosModalDetalle {
 
 interface DatosFormularioConversion {
   gestionAdmision: string;
+  periodoIngresoId: number;
   fechaAdmision: string;
   carreraId: number;
   planEstudioId: number;
@@ -121,9 +122,10 @@ export default function PaginaAdmision() {
 
   const [carreras, setCarreras] = useState<Carrera[]>([]);
   const [planesEstudio, setPlanesEstudio] = useState<PlanEstudio[]>([]);
-  const [gestiones, setGestiones] = useState<string[]>([]);
+  const [periodosIngreso, setPeriodosIngreso] = useState<{ id: number; etiqueta: string; anio: string }[]>([]);
   const [formularioConversion, setFormularioConversion] = useState<DatosFormularioConversion>({
     gestionAdmision: new Date().getFullYear().toString(),
+    periodoIngresoId: 0,
     fechaAdmision: new Date().toISOString().split('T')[0],
     carreraId: 0,
     planEstudioId: 0,
@@ -162,15 +164,26 @@ export default function PaginaAdmision() {
   const obtenerGestiones = async () => {
     try {
       const respuesta = await api.get('/gestiones');
-      const datos = respuesta.data;
-      if (Array.isArray(datos)) {
-        setGestiones(datos.map((g: any) => g.anio || g.gestion || g));
-      } else if (datos.datos) {
-        setGestiones(datos.datos.map((g: any) => g.anio || g.gestion || g));
+      const datos = Array.isArray(respuesta.data) ? respuesta.data : (respuesta.data?.datos || []);
+      const opciones: { id: number; etiqueta: string; anio: string }[] = [];
+      for (const g of datos) {
+        const anio = String(g.anio || g.gestion || '');
+        const periodos = Array.isArray(g.periodos) ? g.periodos : [];
+        for (const p of periodos) {
+          opciones.push({
+            id: Number(p.id),
+            anio,
+            etiqueta: `${anio} - ${p.numero || p.nombre || 'Período'}`,
+          });
+        }
+        if (periodos.length === 0 && anio) {
+          // fallback: sin períodos cargados, no agregamos opción con id
+        }
       }
+      setPeriodosIngreso(opciones);
     } catch (error) {
       console.error('Error al obtener las gestiones:', error);
-      setGestiones([new Date().getFullYear().toString()]);
+      setPeriodosIngreso([]);
     }
   };
 
@@ -188,6 +201,7 @@ export default function PaginaAdmision() {
     setModalConvertir(solicitud);
     setFormularioConversion({
       gestionAdmision: new Date().getFullYear().toString(),
+      periodoIngresoId: 0,
       fechaAdmision: new Date().toISOString().split('T')[0],
       carreraId: solicitud.carreraId || 0,
       planEstudioId: 0,
@@ -203,10 +217,16 @@ export default function PaginaAdmision() {
 
   const convertir = async () => {
     if (!modalConvertir) return;
+    if (!formularioConversion.periodoIngresoId) {
+      alert('Selecciona la gestión/período de ingreso');
+      return;
+    }
     setCargandoFormulario(true);
     try {
+      const periodoSeleccionado = periodosIngreso.find((p) => p.id === formularioConversion.periodoIngresoId);
       await api.post(`/admision/${modalConvertir.id}/convertir-estudiante`, {
-        gestionAdmision: formularioConversion.gestionAdmision,
+        gestionAdmision: periodoSeleccionado?.anio || formularioConversion.gestionAdmision,
+        periodoIngresoId: formularioConversion.periodoIngresoId,
       });
 
       setModalConvertir(null);
@@ -716,11 +736,20 @@ export default function PaginaAdmision() {
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-foreground mb-1">Gestión de ingreso *</label>
+                <label className="block text-sm font-medium text-foreground mb-1">Gestión / Período de ingreso *</label>
                 <Selector
-                  value={formularioConversion.gestionAdmision}
-                  onChange={(e) => setFormularioConversion({ ...formularioConversion, gestionAdmision: e.target.value })}
-                  opciones={gestiones.map(g => ({ value: g, etiqueta: g }))}
+                  value={formularioConversion.periodoIngresoId ? String(formularioConversion.periodoIngresoId) : ''}
+                  onChange={(e) => {
+                    const id = parseInt(e.target.value) || 0;
+                    const periodo = periodosIngreso.find((p) => p.id === id);
+                    setFormularioConversion({
+                      ...formularioConversion,
+                      periodoIngresoId: id,
+                      gestionAdmision: periodo?.anio || formularioConversion.gestionAdmision,
+                    });
+                  }}
+                  opciones={periodosIngreso.map((p) => ({ value: String(p.id), etiqueta: p.etiqueta }))}
+                  placeholder="Seleccionar gestión/período"
                 />
               </div>
               <div>

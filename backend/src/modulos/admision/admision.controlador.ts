@@ -85,8 +85,9 @@ export class ControladorAdmision {
   convertirAEstudiante(
     @Param('id') id: string,
     @Body('gestionAdmision') gestionAdmision: string,
+    @Body('periodoIngresoId') periodoIngresoId?: number,
   ) {
-    return this.servicio.convertirAEstudiante(id, gestionAdmision);
+    return this.servicio.convertirAEstudiante(id, gestionAdmision, periodoIngresoId);
   }
 
   @Delete(':id')

@@ -35,8 +35,14 @@ export class ControladorUsuarios {
     @Query('pagina') pagina = 1,
     @Query('limite') limite = 20,
     @Query('estado') estado?: EstadoUsuario,
+    @Query('personaId') personaId?: string,
   ) {
-    return this.servicioUsuarios.obtenerTodos(+pagina, +limite, estado);
+    return this.servicioUsuarios.obtenerTodos(
+      +pagina,
+      +limite,
+      estado,
+      personaId ? +personaId : undefined,
+    );
   }
 
   @Get('activos')

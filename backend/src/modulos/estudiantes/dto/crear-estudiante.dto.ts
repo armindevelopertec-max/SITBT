@@ -30,6 +30,11 @@ export class CrearEstudianteDto {
   @MaxLength(10)
   gestionAdmision: string;
 
+  @ApiPropertyOptional({ description: 'Período académico en el que ingresó el estudiante' })
+  @IsInt()
+  @IsOptional()
+  periodoIngresoId?: number;
+
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()

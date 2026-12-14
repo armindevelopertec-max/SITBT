@@ -6,6 +6,7 @@ export class ActualizarEstudianteDto extends PartialType(CrearEstudianteDto) {
   carreraId?: number;
   planEstudioId?: number;
   gestionAdmision?: string;
+  periodoIngresoId?: number;
   numeroFolder?: string;
   codigoInscripcion?: string;
   codigoFormulario01?: string;

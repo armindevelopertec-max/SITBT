@@ -11,6 +11,7 @@ import {
 import { Persona } from './persona.entidad';
 import { Carrera } from './carrera.entidad';
 import { PlanEstudio } from './plan-estudio.entidad';
+import { Periodo } from './periodo.entidad';
 
 export enum EstadoEstudiante {
   ACTIVO = 'activo',
@@ -76,6 +77,13 @@ export class Estudiante {
   @ManyToOne(() => PlanEstudio)
   @JoinColumn({ name: 'plan_estudio_id' })
   plan_estudio: PlanEstudio;
+
+  @Column({ type: 'int', nullable: true, name: 'periodo_ingreso_id' })
+  periodoIngresoId: number | null;
+
+  @ManyToOne(() => Periodo, { nullable: true })
+  @JoinColumn({ name: 'periodo_ingreso_id' })
+  periodoIngreso: Periodo | null;
 
   @Column({ type: 'date', name: 'fecha_admision' })
   fechaAdmision: Date;
