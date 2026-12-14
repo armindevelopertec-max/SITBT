@@ -113,6 +113,18 @@ export const CATALOGO_PERMISOS: ModuloPermiso[] = [
     acciones: CRUD,
   },
   {
+    modulo: 'adendas',
+    nombre: 'Adendas académicas',
+    descripcion:
+      'Correcciones y adendas de actas cerradas con respaldo documental',
+    grupo: 'Gestión académica',
+    acciones: [
+      AccionPermiso.LEER,
+      AccionPermiso.CREAR,
+      AccionPermiso.ACTUALIZAR,
+    ],
+  },
+  {
     modulo: 'personal',
     nombre: 'Personal',
     descripcion: 'Datos del personal docente y administrativo',

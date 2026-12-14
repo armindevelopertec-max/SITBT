@@ -52,6 +52,7 @@ export class GuardaRoles implements CanActivate {
     'planes-estudio': 'planes_estudio',
     convalidaciones: 'convalidaciones',
     'convalidaciones-planes': 'convalidaciones',
+    adendas: 'adendas',
     notificaciones: 'notificaciones',
     consentimiento: 'consentimiento',
     almacenamiento: 'almacenamiento',

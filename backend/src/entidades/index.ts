@@ -30,6 +30,7 @@ export * from './equivalencia.entidad';
 export * from './convalidacion-estudiante.entidad';
 export * from './proceso-convalidacion.entidad';
 export * from './equivalencia-plan.entidad';
+export * from './adenda-academica.entidad';
 export * from './registro-auditoria.entidad';
 export * from './apoderado.entidad';
 export * from './referencia.entidad';

@@ -64,7 +64,7 @@ El catálogo vive en `backend/src/modulos/permisos/catalogo-permisos.ts` y se ex
 - Admisiones y estudiantes: `admision`, `preinscripcion`, `estudiantes`, `personas`,
   `inscripciones`, `pagos`, `gestiones`, `carreras`.
 - Gestión académica: `materias`, `planes_estudio`, `materias_impartidas`, `grupos`,
-  `convalidaciones`.
+  `convalidaciones`, `adendas`.
 - Personal: `personal`, `asistencias`.
 - Documentación y reportes: `certificados`, `documentos`, `credenciales`, `reportes`,
   `notificaciones`, `consentimiento`.
@@ -74,6 +74,10 @@ El catálogo vive en `backend/src/modulos/permisos/catalogo-permisos.ts` y se ex
 
 Cada módulo declara las acciones que admite. Por ejemplo, `reportes` solo admite `leer` y
 `almacenamiento` admite `leer`, `crear` y `eliminar`.
+
+El permiso `adendas` permite registrar y aprobar correcciones sobre actas de períodos
+cerrados. Debe asignarse únicamente a secretaría académica o dirección académica, ya que
+una aprobación modifica la nota definitiva y queda registrada en auditoría.
 
 ## Módulos exclusivos del administrador
 

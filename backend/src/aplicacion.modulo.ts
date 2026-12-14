@@ -21,6 +21,7 @@ import { ModuloCertificados } from './modulos/certificados/certificados.modulo';
 import { ModuloCredenciales } from './modulos/credenciales/credenciales.modulo';
 import { ModuloPagos } from './modulos/pagos/pagos.modulo';
 import { ModuloConvalidaciones } from './modulos/convalidaciones/convalidaciones.modulo';
+import { ModuloAdendas } from './modulos/adendas/adendas.modulo';
 import { ModuloAuditoria } from './modulos/auditoria/auditoria.modulo';
 import { ModuloAlmacenamiento } from './modulos/almacenamiento/almacenamiento.modulo';
 import { ModuloConfiguracionInstitucional } from './modulos/configuracion-institucional/configuracion-institucional.modulo';
@@ -77,6 +78,7 @@ import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
     ModuloCredenciales,
     ModuloPagos,
     ModuloConvalidaciones,
+    ModuloAdendas,
     ModuloAuditoria,
     ModuloAlmacenamiento,
     ModuloConfiguracionInstitucional,

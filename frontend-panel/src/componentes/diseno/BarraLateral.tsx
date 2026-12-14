@@ -6,7 +6,7 @@ import { cn } from '@/libreria/utilidades';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { usarConfiguracionInstitucional } from '@/ganchos/usarConfiguracionInstitucional';
 import { nombreCompletoUsuario } from '@/libreria/autenticacion';
-import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, ClipboardCheck, FileBadge, Fingerprint, LogOut } from 'lucide-react';
+import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, ClipboardCheck, FileBadge, Fingerprint, LogOut, FileSignature } from 'lucide-react';
 import { AvatarUsuario } from './AvatarUsuario';
 
 interface ElementoMenu {
@@ -86,6 +86,12 @@ const seccionesMenu: SeccionMenu[] = [
         href: '/grupos',
         icono: <FolderKanban className="w-5 h-5" />,
         modulo: 'grupos',
+      },
+      {
+        titulo: 'Adendas',
+        href: '/adendas',
+        icono: <FileSignature className="w-5 h-5" />,
+        modulo: 'adendas',
       },
     ],
   },
