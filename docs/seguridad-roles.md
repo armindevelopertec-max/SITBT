@@ -77,7 +77,9 @@ Cada módulo declara las acciones que admite. Por ejemplo, `reportes` solo admit
 
 El permiso `adendas` permite registrar y aprobar correcciones sobre actas de períodos
 cerrados. Debe asignarse únicamente a secretaría académica o dirección académica, ya que
-una aprobación modifica la nota definitiva y queda registrada en auditoría.
+una aprobación modifica la nota definitiva y queda registrada en auditoría. La migración
+`015_permiso_adendas.sql` asigna las acciones `leer`, `crear` y `actualizar` a los roles
+`secretaria` y `director_academico` de forma idempotente.
 
 ## Módulos exclusivos del administrador
 
