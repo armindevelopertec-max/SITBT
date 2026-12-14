@@ -11,6 +11,7 @@ import { Insignia } from '@/componentes/iu/insignia';
 import { Tabla, CuerpoTabla, CeldaTabla, CeldaEncabezado, EncabezadoTabla, FilaTabla } from '@/componentes/iu/tabla';
 import { ModalConfirmacion } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
+import { formatearFechaCalendario } from '@/libreria/utilidades';
 import { Plus, Edit2, Trash2, Loader2, BookOpen, GitBranch } from 'lucide-react';
 
 interface PlanEstudio {
@@ -184,7 +185,7 @@ export default function PaginaPlanesEstudio() {
                   <FilaTabla key={plan.id}>
                     <CeldaTabla className="font-medium">v{plan.version}</CeldaTabla>
                     <CeldaTabla className="font-medium">{plan.numeroRm}</CeldaTabla>
-                    <CeldaTabla>{new Date(plan.fechaRm).toLocaleDateString()}</CeldaTabla>
+                    <CeldaTabla>{formatearFechaCalendario(plan.fechaRm)}</CeldaTabla>
                     <CeldaTabla>{plan.carrera?.nombre || '-'}</CeldaTabla>
                     <CeldaTabla>
                       <Insignia variante={plan.estado === 'vigente' ? 'exito' : 'secundario'}>

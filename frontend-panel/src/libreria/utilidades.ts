@@ -17,6 +17,25 @@ export const formatearFechaHora = (fecha: string | Date): string => {
   return formatearFecha(fecha, 'dd/MM/yyyy HH:mm');
 };
 
+/**
+ * Formatea una fecha de calendario (sin hora), como `fecha_rm` o
+ * `fecha_nacimiento`. Evita el corrimiento de un día que produce
+ * `new Date('YYYY-MM-DD')`, que JavaScript interpreta como medianoche UTC y en
+ * zonas horarias negativas (p. ej. Bolivia, UTC-4) muestra el día anterior.
+ */
+export const formatearFechaCalendario = (
+  fecha: string | Date | null | undefined,
+  formato: string = 'dd/MM/yyyy',
+): string => {
+  if (!fecha) return '';
+  if (fecha instanceof Date) {
+    return format(fecha, formato, { locale: es });
+  }
+  const [anio, mes, dia] = fecha.slice(0, 10).split('-');
+  if (!anio || !mes || !dia) return '';
+  return format(parseISO(`${anio}-${mes}-${dia}`), formato, { locale: es });
+};
+
 export const formatearMoneda = (monto: number): string => {
   return new Intl.NumberFormat('es-BO', {
     style: 'currency',
