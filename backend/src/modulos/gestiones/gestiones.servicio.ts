@@ -5,7 +5,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, Not } from 'typeorm';
 import { Gestion } from '../../entidades/gestion.entidad';
 import { EstadoGestion } from '../../entidades/enumeraciones/estado-gestion.enumeracion';
 import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
@@ -50,16 +50,18 @@ export class ServicioGestiones {
         throw new BadRequestException(`La gestión ${crearGestionDto.anio} ya existe`);
       }
 
-      if (crearGestionDto.esActual) {
-        await manager.update(Gestion, { esActual: true }, { esActual: false });
+      const esActual = crearGestionDto.esActual === true;
+      if (esActual) {
+        await this.validarPeriodoAbiertoDeOtraGestion(manager, null);
+        await this.cerrarOtrasGestiones(manager, null);
       }
 
       const gestion = manager.create(Gestion, {
         anio: crearGestionDto.anio,
         tipoPeriodo: crearGestionDto.tipoPeriodo || TipoPeriodo.SEMESTRAL,
-        // El estado inicial siempre es pendiente; se abre con la transición.
-        estado: EstadoGestion.PENDIENTE,
-        esActual: crearGestionDto.esActual || false,
+        // Si se crea como actual, nace abierta; si no, queda pendiente.
+        estado: esActual ? EstadoGestion.ABIERTA : EstadoGestion.PENDIENTE,
+        esActual,
         notas: crearGestionDto.notas,
       });
       const guardada = await manager.save(gestion);
@@ -173,41 +175,55 @@ export class ServicioGestiones {
     id: number,
     actualizarGestionDto: ActualizarGestionDto,
   ): Promise<Gestion> {
-    const gestion = await this.obtenerUno(id);
-
-    if (
-      actualizarGestionDto.anio &&
-      actualizarGestionDto.anio !== gestion.anio
-    ) {
-      const existente = await this.repositorioGestion.findOne({
-        where: { anio: actualizarGestionDto.anio },
-      });
-      if (existente) {
-        throw new BadRequestException(
-          `La gestión ${actualizarGestionDto.anio} ya existe`,
-        );
+    await this.fuenteDatos.transaction(async (manager) => {
+      const gestion = await manager.findOne(Gestion, { where: { id } });
+      if (!gestion) {
+        throw new NotFoundException(`Gestión con ID ${id} no encontrada`);
       }
-    }
 
-    if (actualizarGestionDto.esActual) {
-      await this.limpiarGestionActual();
-    }
+      if (
+        actualizarGestionDto.anio &&
+        actualizarGestionDto.anio !== gestion.anio
+      ) {
+        const existente = await manager.findOne(Gestion, {
+          where: { anio: actualizarGestionDto.anio },
+        });
+        if (existente) {
+          throw new BadRequestException(
+            `La gestión ${actualizarGestionDto.anio} ya existe`,
+          );
+        }
+      }
 
-    // El estado de la gestión solo cambia mediante abrir/cerrar.
-    if (actualizarGestionDto.anio !== undefined) {
-      gestion.anio = actualizarGestionDto.anio;
-    }
-    if (actualizarGestionDto.tipoPeriodo !== undefined) {
-      gestion.tipoPeriodo = actualizarGestionDto.tipoPeriodo;
-    }
-    if (actualizarGestionDto.notas !== undefined) {
-      gestion.notas = actualizarGestionDto.notas;
-    }
-    if (actualizarGestionDto.esActual !== undefined) {
-      gestion.esActual = actualizarGestionDto.esActual;
-    }
+      if (actualizarGestionDto.esActual === true) {
+        await this.validarPeriodoAbiertoDeOtraGestion(manager, id);
+        await this.cerrarOtrasGestiones(manager, id);
+        gestion.estado = EstadoGestion.ABIERTA;
+        gestion.esActual = true;
+      } else if (actualizarGestionDto.esActual === false) {
+        if (gestion.esActual && gestion.estado === EstadoGestion.ABIERTA) {
+          throw new BadRequestException(
+            'No se puede quitar el estado actual a una gestión abierta; ciérrela primero',
+          );
+        }
+        gestion.esActual = false;
+      }
 
-    return this.repositorioGestion.save(gestion);
+      // El estado de la gestión solo cambia mediante abrir/cerrar.
+      if (actualizarGestionDto.anio !== undefined) {
+        gestion.anio = actualizarGestionDto.anio;
+      }
+      if (actualizarGestionDto.tipoPeriodo !== undefined) {
+        gestion.tipoPeriodo = actualizarGestionDto.tipoPeriodo;
+      }
+      if (actualizarGestionDto.notas !== undefined) {
+        gestion.notas = actualizarGestionDto.notas;
+      }
+
+      await manager.save(gestion);
+    });
+
+    return this.obtenerUno(id);
   }
 
   async eliminar(id: number): Promise<void> {
@@ -229,12 +245,21 @@ export class ServicioGestiones {
   }
 
   async abrir(id: number): Promise<Gestion> {
-    const gestion = await this.obtenerUno(id);
-    if (gestion.estado === EstadoGestion.ABIERTA) {
-      return gestion;
-    }
-    gestion.estado = EstadoGestion.ABIERTA;
-    return this.repositorioGestion.save(gestion);
+    await this.fuenteDatos.transaction(async (manager) => {
+      const gestion = await manager.findOne(Gestion, { where: { id } });
+      if (!gestion) {
+        throw new NotFoundException(`Gestión con ID ${id} no encontrada`);
+      }
+
+      await this.validarPeriodoAbiertoDeOtraGestion(manager, id);
+      await this.cerrarOtrasGestiones(manager, id);
+
+      gestion.estado = EstadoGestion.ABIERTA;
+      gestion.esActual = true;
+      await manager.save(gestion);
+    });
+
+    return this.obtenerUno(id);
   }
 
   /**
@@ -264,6 +289,7 @@ export class ServicioGestiones {
       }
 
       gestion.estado = EstadoGestion.CERRADA;
+      gestion.esActual = false;
       await manager.save(gestion);
     });
 
@@ -271,14 +297,8 @@ export class ServicioGestiones {
   }
 
   async establecerActual(id: number): Promise<Gestion> {
-    await this.limpiarGestionActual();
-    const gestion = await this.obtenerUno(id);
-    gestion.esActual = true;
-    return this.repositorioGestion.save(gestion);
-  }
-
-  private async limpiarGestionActual(): Promise<void> {
-    await this.repositorioGestion.update({ esActual: true }, { esActual: false });
+    // Marcar como actual implica abrirla; las demás gestiones se cierran.
+    return this.abrir(id);
   }
 
   // ---------------------------------------------------------------------------
@@ -403,8 +423,9 @@ export class ServicioGestiones {
         );
       }
 
-      this.validarGestionParaApertura(periodo.gestion);
+      const gestion = this.validarGestionParaApertura(periodo.gestion);
       await this.asegurarUnicoPeriodoAbierto(manager, periodo.id);
+      await this.cerrarOtrasGestiones(manager, gestion.id);
 
       periodo.estado = EstadoPeriodo.ABIERTO;
       periodo.abiertoEn = new Date();
@@ -412,10 +433,10 @@ export class ServicioGestiones {
       periodo.archivadoEn = null;
       await manager.save(periodo);
 
-      if (periodo.gestion?.estado === EstadoGestion.PENDIENTE) {
-        periodo.gestion.estado = EstadoGestion.ABIERTA;
-        await manager.save(periodo.gestion);
-      }
+      // El período abierto determina la gestión activa.
+      gestion.estado = EstadoGestion.ABIERTA;
+      gestion.esActual = true;
+      await manager.save(gestion);
 
       await this.registrarActa(manager, {
         periodoId: periodo.id,
@@ -449,18 +470,19 @@ export class ServicioGestiones {
         );
       }
 
-      this.validarGestionParaApertura(periodo.gestion);
+      const gestion = this.validarGestionParaApertura(periodo.gestion);
       await this.asegurarUnicoPeriodoAbierto(manager, periodo.id);
+      await this.cerrarOtrasGestiones(manager, gestion.id);
 
       periodo.estado = EstadoPeriodo.ABIERTO;
       periodo.abiertoEn = new Date();
       periodo.cerradoEn = null;
       await manager.save(periodo);
 
-      if (periodo.gestion?.estado === EstadoGestion.PENDIENTE) {
-        periodo.gestion.estado = EstadoGestion.ABIERTA;
-        await manager.save(periodo.gestion);
-      }
+      // El período reabierto determina la gestión activa.
+      gestion.estado = EstadoGestion.ABIERTA;
+      gestion.esActual = true;
+      await manager.save(gestion);
 
       await this.registrarActa(manager, {
         periodoId: periodo.id,
@@ -578,13 +600,55 @@ export class ServicioGestiones {
     }
   }
 
-  private validarGestionParaApertura(gestion?: Gestion | null): void {
+  private validarGestionParaApertura(gestion?: Gestion | null): Gestion {
     if (!gestion) {
       throw new BadRequestException('El período no tiene una gestión asociada');
     }
-    if (gestion.estado === EstadoGestion.CERRADA) {
-      throw new BadRequestException(
-        'La gestión está cerrada; ábrala antes de abrir o reabrir un período',
+    return gestion;
+  }
+
+  /**
+   * Cierra las demás gestiones abiertas y limpia el indicador de actual.
+   * La gestión indicada se excluye para poder abrirla/marcarla después.
+   * Las gestiones pendientes conservan su estado.
+   */
+  private async cerrarOtrasGestiones(
+    manager: EntityManager,
+    gestionId: number | null,
+  ): Promise<void> {
+    const criterio = gestionId == null ? {} : { id: Not(gestionId) };
+
+    await manager.update(
+      Gestion,
+      { ...criterio, estado: EstadoGestion.ABIERTA },
+      { estado: EstadoGestion.CERRADA, esActual: false },
+    );
+
+    await manager.update(
+      Gestion,
+      { ...criterio, esActual: true },
+      { esActual: false },
+    );
+  }
+
+  /**
+   * Abrir una gestión no debe dejar un período abierto en otra gestión.
+   * El período abierto siempre manda: su gestión es la única abierta/actual.
+   */
+  private async validarPeriodoAbiertoDeOtraGestion(
+    manager: EntityManager,
+    gestionId: number | null,
+  ): Promise<void> {
+    const abierto = await manager.findOne(Periodo, {
+      where: { estado: EstadoPeriodo.ABIERTO },
+      relations: ['gestion'],
+    });
+    if (abierto && abierto.gestionId !== gestionId) {
+      const etiqueta = abierto.gestion
+        ? `${abierto.gestion.anio} · ${abierto.numero}`
+        : `ID ${abierto.id}`;
+      throw new ConflictException(
+        `Cierre el período abierto (${etiqueta}) antes de abrir otra gestión.`,
       );
     }
   }

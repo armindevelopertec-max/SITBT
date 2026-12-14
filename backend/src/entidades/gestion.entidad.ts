@@ -5,12 +5,21 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToMany,
+  Index,
 } from 'typeorm';
 import { Periodo } from './periodo.entidad';
 import { EstadoGestion } from './enumeraciones/estado-gestion.enumeracion';
 import { TipoPeriodo } from './enumeraciones/tipo-periodo.enumeracion';
 
 @Entity('gestiones')
+@Index('uq_gestiones_una_abierta', ['estado'], {
+  unique: true,
+  where: "estado = 'abierta'",
+})
+@Index('uq_gestiones_una_actual', ['esActual'], {
+  unique: true,
+  where: 'es_actual = true',
+})
 export class Gestion {
   @PrimaryGeneratedColumn()
   id: number;
