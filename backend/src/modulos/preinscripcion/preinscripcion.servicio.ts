@@ -13,8 +13,13 @@ import { Turno } from '../../entidades/turno.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
 import { Gestion } from '../../entidades/gestion.entidad';
 import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
+import { asegurarPeriodoAbierto } from '../../comun/periodo.helper';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
 import { Calificacion } from '../../entidades/calificacion.entidad';
+import {
+  ConvalidacionEstudiante,
+  EstadoConvalidacion,
+} from '../../entidades/convalidacion-estudiante.entidad';
 import { DocumentoEmitido, TipoDocumento } from '../../entidades/documento-emitido.entidad';
 import { ServicioGrupos } from '../grupos/grupos.servicio';
 import { ServicioMateriasImpartidas } from '../materias-impartidas/materias-impartidas.servicio';
@@ -51,6 +56,8 @@ export class ServicioPreinscripcion {
     private repositorioGestion: Repository<Gestion>,
     @InjectRepository(Calificacion)
     private repositorioCalificacion: Repository<Calificacion>,
+    @InjectRepository(ConvalidacionEstudiante)
+    private repositorioConvalidacion: Repository<ConvalidacionEstudiante>,
     @InjectRepository(DocumentoEmitido)
     private repositorioDocumento: Repository<DocumentoEmitido>,
     @InjectRepository(GrupoEstudiante)
@@ -258,6 +265,20 @@ export class ServicioPreinscripcion {
       relations: ['materia', 'materiaPlan'],
     });
 
+    // Las materias convalidadas cuentan como aprobadas y no se vuelven a
+    // ofertar en la preinscripción.
+    const convalidaciones = await this.repositorioConvalidacion.find({
+      where: {
+        estudianteId: estudiante.id,
+        estado: EstadoConvalidacion.APROBADA,
+      },
+    });
+    for (const convalidacion of convalidaciones) {
+      if (!idsMateriasAprobadas.includes(convalidacion.materiaDestinoId)) {
+        idsMateriasAprobadas.push(convalidacion.materiaDestinoId);
+      }
+    }
+
     for (const inscripcion of inscripcionesAnteriores) {
       if (inscripcion.estado === EstadoInscripcion.REPROBADO) {
         materiasReprobadas.push({
@@ -322,6 +343,9 @@ export class ServicioPreinscripcion {
 
     for (const materia of materiasSemestre) {
       if (idsMateriasReprobadas.includes(materia.materiaId)) {
+        continue;
+      }
+      if (idsMateriasAprobadas.includes(materia.materiaId)) {
         continue;
       }
 
@@ -492,6 +516,10 @@ export class ServicioPreinscripcion {
       throw new NotFoundException(`Período ${periodoNumero} no encontrado`);
     }
 
+    // La preinscripción crea matrículas: solo se permite con el período
+    // abierto. La estructura (grupos y materias) se prepara en borrador.
+    asegurarPeriodoAbierto(periodo, 'crear la preinscripción');
+
     // Contrato nuevo por grupo/semestre; se conserva el contrato anterior
     // (un único grupo) por compatibilidad.
     const asignaciones: AsignacionGrupoDto[] =
@@ -587,6 +615,28 @@ export class ServicioPreinscripcion {
           `materia${yaInscritoEnElPeriodo.length === 1 ? '' : 's'} del período ` +
           `${periodoNumero}/${dto.gestion}. No se puede volver a preinscribir.`,
       );
+    }
+
+    // Antes de crear el historial, validar que el estudiante cumpla los
+    // prerrequisitos de cada materia. El simulador ya filtra, pero este
+    // control protege ante solicitudes manipuladas.
+    for (const asignacion of asignaciones) {
+      const bloqueadas =
+        await this.servicioMateriasImpartidas.obtenerMateriasNoHabilitadas(
+          asignacion.grupoId,
+          dto.estudianteId,
+          asignacion.materias.map((materia) => materia.materiaId),
+        );
+      if (bloqueadas.length > 0) {
+        throw new BadRequestException(
+          `No se puede inscribir: ${bloqueadas
+            .map(
+              (materia) =>
+                `${materia.materiaNombre} (${materia.razon})`,
+            )
+            .join('; ')}`,
+        );
+      }
     }
 
     // 1) Registrar las inscripciones por materia y la boleta en una transacción.

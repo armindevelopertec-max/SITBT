@@ -2,6 +2,10 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Inscripcion, EstadoInscripcion } from '../../entidades/inscripcion.entidad';
+import { Gestion, EstadoGestion } from '../../entidades/gestion.entidad';
+import { Grupo } from '../../entidades/grupo.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
+import { asegurarPeriodoAbierto } from '../../comun/periodo.helper';
 import { CrearInscripcionDto } from './dto/crear-inscripcion.dto';
 import { ActualizarInscripcionDto } from './dto/actualizar-inscripcion.dto';
 
@@ -10,9 +14,17 @@ export class ServicioInscripciones {
   constructor(
     @InjectRepository(Inscripcion)
     private repositorioInscripcion: Repository<Inscripcion>,
+    @InjectRepository(Gestion)
+    private repositorioGestion: Repository<Gestion>,
+    @InjectRepository(Grupo)
+    private repositorioGrupo: Repository<Grupo>,
+    @InjectRepository(Periodo)
+    private repositorioPeriodo: Repository<Periodo>,
   ) {}
 
   async crear(crearInscripcionDto: CrearInscripcionDto): Promise<Inscripcion> {
+    await this.asegurarGestionAbierta(crearInscripcionDto.gestion);
+    await this.asegurarPeriodoAbiertoDeGrupo(crearInscripcionDto.grupoId);
     const existente = await this.repositorioInscripcion.findOne({
       where: {
         estudianteId: crearInscripcionDto.estudianteId,
@@ -77,12 +89,30 @@ export class ServicioInscripciones {
 
   async actualizar(id: number, actualizarInscripcionDto: ActualizarInscripcionDto): Promise<Inscripcion> {
     const inscripcion = await this.obtenerUno(id);
+    await this.asegurarGestionAbierta(inscripcion.gestion);
+    await this.asegurarPeriodoAbiertoDeGrupo(inscripcion.grupoId);
+    if (
+      actualizarInscripcionDto.gestion &&
+      actualizarInscripcionDto.gestion !== inscripcion.gestion
+    ) {
+      await this.asegurarGestionAbierta(actualizarInscripcionDto.gestion);
+    }
+    if (
+      actualizarInscripcionDto.grupoId &&
+      actualizarInscripcionDto.grupoId !== inscripcion.grupoId
+    ) {
+      await this.asegurarPeriodoAbiertoDeGrupo(
+        actualizarInscripcionDto.grupoId,
+      );
+    }
     Object.assign(inscripcion, actualizarInscripcionDto);
     return this.repositorioInscripcion.save(inscripcion);
   }
 
   async eliminar(id: number): Promise<void> {
     const inscripcion = await this.obtenerUno(id);
+    await this.asegurarGestionAbierta(inscripcion.gestion);
+    await this.asegurarPeriodoAbiertoDeGrupo(inscripcion.grupoId);
     await this.repositorioInscripcion.remove(inscripcion);
   }
 
@@ -118,11 +148,57 @@ export class ServicioInscripciones {
 
   async actualizarEstado(id: number, estado: EstadoInscripcion, notaFinal?: number): Promise<Inscripcion> {
     const inscripcion = await this.obtenerUno(id);
+    await this.asegurarGestionAbierta(inscripcion.gestion);
+    await this.asegurarPeriodoAbiertoDeGrupo(inscripcion.grupoId);
     inscripcion.estado = estado;
     if (notaFinal !== undefined) {
       inscripcion.notaFinal = notaFinal;
     }
     return this.repositorioInscripcion.save(inscripcion);
+  }
+
+  /**
+   * Las inscripciones solo se crean o modifican con la gestión abierta. En
+   * planificación (pendiente) aún no se matricula y, una vez cerrada, las
+   * correcciones extemporáneas se tramitan como adenda académica.
+   */
+  private async asegurarGestionAbierta(gestion: string): Promise<void> {
+    const anio = String(gestion ?? '').trim();
+    if (!anio) {
+      return;
+    }
+    const entidad = await this.repositorioGestion.findOne({
+      where: { anio },
+    });
+    if (!entidad) {
+      return;
+    }
+    if (entidad.estado !== EstadoGestion.ABIERTA) {
+      const detalle =
+        entidad.estado === EstadoGestion.CERRADA
+          ? 'está cerrada. Use una adenda académica para corregir datos históricos'
+          : 'está pendiente. Abra la gestión antes de inscribir estudiantes';
+      throw new BadRequestException(
+        `No se puede modificar una inscripción de la gestión ${anio}: ${detalle}.`,
+      );
+    }
+  }
+
+  /**
+   * Además de la gestión, el período del grupo debe estar abierto: la
+   * planificación (borrador) prepara la estructura, pero no matricula.
+   */
+  private async asegurarPeriodoAbiertoDeGrupo(grupoId: number): Promise<void> {
+    const grupo = await this.repositorioGrupo.findOne({
+      where: { id: grupoId },
+    });
+    if (!grupo) {
+      throw new NotFoundException(`Grupo con ID ${grupoId} no encontrado`);
+    }
+    const periodo = await this.repositorioPeriodo.findOne({
+      where: { id: grupo.periodoId },
+    });
+    asegurarPeriodoAbierto(periodo, 'registrar la inscripción');
   }
 
   async obtenerHistorialAcademicoEstudiante(estudianteId: number): Promise<{
@@ -167,6 +243,20 @@ export class ServicioInscripciones {
   }
 
   async crearEnLote(crearInscripcionDtos: CrearInscripcionDto[]): Promise<Inscripcion[]> {
+    const gestiones = new Set(
+      crearInscripcionDtos
+        .map((dto) => dto.gestion)
+        .filter((gestion): gestion is string => Boolean(gestion)),
+    );
+    for (const gestion of gestiones) {
+      await this.asegurarGestionAbierta(gestion);
+    }
+
+    const grupos = new Set(crearInscripcionDtos.map((dto) => dto.grupoId));
+    for (const grupoId of grupos) {
+      await this.asegurarPeriodoAbiertoDeGrupo(grupoId);
+    }
+
     const inscripciones = crearInscripcionDtos.map((dto) =>
       this.repositorioInscripcion.create(dto),
     );

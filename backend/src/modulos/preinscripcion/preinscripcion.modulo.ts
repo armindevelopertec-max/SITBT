@@ -14,6 +14,7 @@ import { Turno } from '../../entidades/turno.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
 import { Gestion } from '../../entidades/gestion.entidad';
 import { Calificacion } from '../../entidades/calificacion.entidad';
+import { ConvalidacionEstudiante } from '../../entidades/convalidacion-estudiante.entidad';
 import { DocumentoEmitido } from '../../entidades/documento-emitido.entidad';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
 import { ModuloGrupos } from '../grupos/grupos.modulo';
@@ -34,6 +35,7 @@ import { ModuloMateriasImpartidas } from '../materias-impartidas/materias-impart
       Periodo,
       Gestion,
       Calificacion,
+      ConvalidacionEstudiante,
       DocumentoEmitido,
       PlanEstudio,
     ]),

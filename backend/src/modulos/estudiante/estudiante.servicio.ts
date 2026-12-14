@@ -3,6 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AsignacionDocente, EstadoAsignacionDocente } from '../../entidades/asignacion-docente.entidad';
 import { Calificacion } from '../../entidades/calificacion.entidad';
+import {
+  ConvalidacionEstudiante,
+  EstadoConvalidacion,
+} from '../../entidades/convalidacion-estudiante.entidad';
 import { Estudiante } from '../../entidades/estudiante.entidad';
 import { EstadoInscripcionMateria, InscripcionMateria } from '../../entidades/inscripcion-materia.entidad';
 import { LibroCalificaciones } from '../../entidades/libro-calificaciones.entidad';
@@ -34,6 +38,8 @@ export class ServicioEstudiante {
     private repositorioAsignacion: Repository<AsignacionDocente>,
     @InjectRepository(LibroCalificaciones)
     private repositorioLibro: Repository<LibroCalificaciones>,
+    @InjectRepository(ConvalidacionEstudiante)
+    private repositorioConvalidacion: Repository<ConvalidacionEstudiante>,
   ) {}
 
   /**
@@ -221,8 +227,28 @@ export class ServicioEstudiante {
       return (a.materia?.codigo ?? '').localeCompare(b.materia?.codigo ?? '');
     });
 
-    const materiasPlanPorId = new Map(
-      materiasPlanOrdenadas.map((materiaPlan) => [materiaPlan.id, materiaPlan]),
+    // El prerrequisito se guarda como Materia.id, por lo que la búsqueda para
+    // mostrar su nombre se hace por materia oficial, no por id de la fila.
+    const materiasPlanPorMateriaId = new Map(
+      materiasPlanOrdenadas.map((materiaPlan) => [
+        materiaPlan.materiaId,
+        materiaPlan,
+      ]),
+    );
+
+    // Materias reconocidas por convalidación: no tienen inscripción, pero sí
+    // cuentan como aprobadas en el kárdex y habilitan sus correlativas.
+    const convalidaciones = await this.repositorioConvalidacion.find({
+      where: {
+        estudianteId: estudiante.id,
+        estado: EstadoConvalidacion.APROBADA,
+      },
+    });
+    const convalidacionPorMateria = new Map(
+      convalidaciones.map((convalidacion) => [
+        convalidacion.materiaDestinoId,
+        convalidacion,
+      ]),
     );
 
     const inscripciones = await this.repositorioInscripcion.find({
@@ -281,8 +307,10 @@ export class ServicioEstudiante {
         : null;
       const prerrequisito =
         materiaPlan.prerrequisitoId != null
-          ? materiasPlanPorId.get(materiaPlan.prerrequisitoId)
+          ? materiasPlanPorMateriaId.get(materiaPlan.prerrequisitoId)
           : null;
+      const convalidacion =
+        convalidacionPorMateria.get(materiaPlan.materiaId) ?? null;
 
       return {
         id: materiaPlan.id,
@@ -290,9 +318,18 @@ export class ServicioEstudiante {
         nombre: materiaPlan.materia?.nombre ?? '',
         semestre: materiaPlan.semestre,
         horasSemanales: materiaPlan.horasSemanales,
-        estado: this.estadoMalla(inscripcionesUnicas),
+        estado: convalidacion
+          ? 'aprobada'
+          : this.estadoMalla(inscripcionesUnicas),
         notaFinal: calificacion?.notaDefinitiva ?? null,
         gestion: referencia?.materiaImpartida?.gestion ?? null,
+        convalidada: Boolean(convalidacion),
+        resolucionConvalidacion: convalidacion
+          ? {
+              numero: convalidacion.numeroResolucion ?? null,
+              fecha: convalidacion.fechaResolucion ?? null,
+            }
+          : null,
         prerrequisito: prerrequisito?.materia
           ? {
               codigo: prerrequisito.materia.codigo,

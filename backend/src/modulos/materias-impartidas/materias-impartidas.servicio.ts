@@ -15,6 +15,10 @@ import {
   EstadoInscripcionMateria,
 } from '../../entidades/inscripcion-materia.entidad';
 import {
+  Inscripcion,
+  EstadoInscripcion,
+} from '../../entidades/inscripcion.entidad';
+import {
   LibroCalificaciones,
   EstadoLibro,
 } from '../../entidades/libro-calificaciones.entidad';
@@ -43,9 +47,15 @@ import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad
 import { Personal, EstadoPersonal } from '../../entidades/personal.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
 import {
+  ConvalidacionEstudiante,
+  EstadoConvalidacion,
+} from '../../entidades/convalidacion-estudiante.entidad';
+import {
   asegurarPeriodoAbierto,
   asegurarPeriodoEditable,
+  asegurarPeriodoEnBorrador,
 } from '../../comun/periodo.helper';
+import { estadoInscripcionSegunCalificacion } from '../../comun/estado-academico.helper';
 import {
   ServicioCalculoAcademico,
   NOTA_APROBACION,
@@ -104,6 +114,10 @@ export class ServicioMateriasImpartidas {
     private repositorioPersonal: Repository<Personal>,
     @InjectRepository(Periodo)
     private repositorioPeriodo: Repository<Periodo>,
+    @InjectRepository(ConvalidacionEstudiante)
+    private repositorioConvalidacion: Repository<ConvalidacionEstudiante>,
+    @InjectRepository(Inscripcion)
+    private repositorioInscripcionLegado: Repository<Inscripcion>,
     private readonly calculo: ServicioCalculoAcademico,
   ) {}
 
@@ -121,7 +135,7 @@ export class ServicioMateriasImpartidas {
     if (!periodo) {
       throw new NotFoundException(`Periodo con ID ${dto.periodoId} no encontrado`);
     }
-    asegurarPeriodoEditable(periodo, 'generar materias impartidas');
+    asegurarPeriodoEnBorrador(periodo, 'generar materias impartidas');
     const gestion = periodo.gestion?.anio;
     if (!gestion) {
       throw new BadRequestException('El periodo no tiene una gestión asociada');
@@ -190,7 +204,7 @@ export class ServicioMateriasImpartidas {
     if (!grupo) {
       throw new NotFoundException(`Grupo con ID ${dto.grupoId} no encontrado`);
     }
-    asegurarPeriodoEditable(grupo.periodo, 'crear materias impartidas');
+    asegurarPeriodoEnBorrador(grupo.periodo, 'crear materias impartidas');
     const materia = await this.repositorioMateria.findOne({ where: { id: dto.materiaId } });
     if (!materia) {
       throw new NotFoundException(`Materia con ID ${dto.materiaId} no encontrada`);
@@ -502,7 +516,7 @@ export class ServicioMateriasImpartidas {
   // ---------------------------------------------------------------------------
 
   async inscribirEstudiante(id: number, dto: InscribirEstudianteDto): Promise<any> {
-    await this.asegurarPeriodoEditableDeMateria(id, 'inscribir estudiantes');
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'inscribir estudiantes');
     const materiaImpartida = await this.obtenerEntidad(id);
     const estudiante = await this.repositorioEstudiante.findOne({ where: { id: dto.estudianteId } });
     if (!estudiante) {
@@ -513,11 +527,13 @@ export class ServicioMateriasImpartidas {
     });
     if (existente) {
       if (existente.estado === EstadoInscripcionMateria.RETIRADO) {
+        await this.validarPrerrequisitos(materiaImpartida, dto.estudianteId);
         existente.estado = EstadoInscripcionMateria.CURSANDO;
         await this.repositorioInscripcionMateria.save(existente);
       }
       return this.obtenerEstudiantes(id);
     }
+    await this.validarPrerrequisitos(materiaImpartida, dto.estudianteId);
     await this.repositorioInscripcionMateria.save(
       this.repositorioInscripcionMateria.create({
         estudianteId: dto.estudianteId,
@@ -525,12 +541,11 @@ export class ServicioMateriasImpartidas {
         estado: EstadoInscripcionMateria.CURSANDO,
       }),
     );
-    void materiaImpartida;
     return this.obtenerEstudiantes(id);
   }
 
   async retirarEstudiante(id: number, inscripcionMateriaId: number): Promise<any> {
-    await this.asegurarPeriodoEditableDeMateria(id, 'retirar estudiantes');
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'retirar estudiantes');
     await this.obtenerEntidad(id);
     const inscripcion = await this.repositorioInscripcionMateria.findOne({
       where: { id: inscripcionMateriaId, materiaImpartidaId: id },
@@ -551,7 +566,7 @@ export class ServicioMateriasImpartidas {
   }
 
   async sincronizarEstudiantesDeMateria(id: number): Promise<{ creadas: number }> {
-    await this.asegurarPeriodoEditableDeMateria(id, 'sincronizar estudiantes');
+    await this.asegurarPeriodoAbiertoDeMateria(id, 'sincronizar estudiantes');
     const materiaImpartida = await this.obtenerEntidad(id);
     const creadas = await this.sincronizarInscripciones(id, materiaImpartida.grupoId);
     return { creadas };
@@ -568,7 +583,7 @@ export class ServicioMateriasImpartidas {
       relations: ['periodo'],
     });
     if (grupo?.periodo) {
-      asegurarPeriodoEditable(grupo.periodo, 'sincronizar estudiantes del grupo');
+      asegurarPeriodoAbierto(grupo.periodo, 'sincronizar estudiantes del grupo');
     }
 
     const materias = await this.repositorioMateriaImpartida.find({ where: { grupoId } });
@@ -585,6 +600,12 @@ export class ServicioMateriasImpartidas {
     for (const materia of materias) {
       const existente = porMateria.get(materia.id);
       if (!existente) {
+        const habilitados = await this.estudiantesHabilitados(materia, [estudianteId]);
+        if (!habilitados.has(estudianteId)) {
+          // El estudiante no cumple el prerrequisito: no se inscribe en esta
+          // materia, pero sí puede hacerlo en las demás del grupo.
+          continue;
+        }
         await this.repositorioInscripcionMateria.save(
           this.repositorioInscripcionMateria.create({
             estudianteId,
@@ -594,6 +615,10 @@ export class ServicioMateriasImpartidas {
         );
         creadas++;
       } else if (existente.estado === EstadoInscripcionMateria.RETIRADO) {
+        const habilitados = await this.estudiantesHabilitados(materia, [estudianteId]);
+        if (!habilitados.has(estudianteId)) {
+          continue;
+        }
         existente.estado = EstadoInscripcionMateria.CURSANDO;
         await this.repositorioInscripcionMateria.save(existente);
       }
@@ -602,20 +627,81 @@ export class ServicioMateriasImpartidas {
     return creadas;
   }
 
+  /**
+   * Devuelve las materias del grupo en las que el estudiante no puede
+   * inscribirse por prerrequisito. La preinscripción lo usa para rechazar
+   * solicitudes manipuladas antes de crear las inscripciones del historial.
+   */
+  async obtenerMateriasNoHabilitadas(
+    grupoId: number,
+    estudianteId: number,
+    materiaIds: number[],
+  ): Promise<Array<{ materiaId: number; materiaNombre: string; razon: string }>> {
+    if (materiaIds.length === 0) {
+      return [];
+    }
+
+    const materias = await this.repositorioMateriaImpartida.find({
+      where: { grupoId, materiaId: In(materiaIds) },
+      relations: ['materia'],
+    });
+
+    const bloqueadas: Array<{
+      materiaId: number;
+      materiaNombre: string;
+      razon: string;
+    }> = [];
+    for (const materia of materias) {
+      const habilitados = await this.estudiantesHabilitados(materia, [
+        estudianteId,
+      ]);
+      if (habilitados.has(estudianteId)) {
+        continue;
+      }
+
+      const materiaPlan = await this.resolverMateriaPlanDeMateria(materia);
+      const prerrequisito = materiaPlan?.prerrequisitoId
+        ? await this.repositorioMateria.findOne({
+            where: { id: materiaPlan.prerrequisitoId },
+          })
+        : null;
+      bloqueadas.push({
+        materiaId: materia.materiaId,
+        materiaNombre:
+          materia.materia?.nombre ?? `Materia ${materia.materiaId}`,
+        razon: prerrequisito
+          ? `Debe aprobar primero ${prerrequisito.codigo} - ${prerrequisito.nombre}`
+          : 'No cumple los prerrequisitos de la materia',
+      });
+    }
+
+    return bloqueadas;
+  }
+
   private async sincronizarInscripciones(materiaImpartidaId: number, grupoId: number): Promise<number> {
     const miembros = await this.repositorioGrupoEstudiante.find({ where: { grupoId } });
     if (miembros.length === 0) {
       return 0;
     }
+    const materia = await this.obtenerEntidad(materiaImpartidaId);
     const existentes = await this.repositorioInscripcionMateria.find({
       where: { materiaImpartidaId },
     });
     const set = new Set(existentes.map((i) => i.estudianteId));
-    const nuevos = miembros
+    const candidatos = miembros
       .filter((m) => !set.has(m.estudianteId))
-      .map((m) =>
+      .map((m) => m.estudianteId);
+    if (candidatos.length === 0) {
+      return 0;
+    }
+
+    // Solo se inscriben quienes ya aprobaron el prerrequisito de la materia.
+    const habilitados = await this.estudiantesHabilitados(materia, candidatos);
+    const nuevos = candidatos
+      .filter((estudianteId) => habilitados.has(estudianteId))
+      .map((estudianteId) =>
         this.repositorioInscripcionMateria.create({
-          estudianteId: m.estudianteId,
+          estudianteId,
           materiaImpartidaId,
           estado: EstadoInscripcionMateria.CURSANDO,
         }),
@@ -768,6 +854,9 @@ export class ServicioMateriasImpartidas {
 
     const guardada = await this.repositorioCalificacion.save(calificacion);
 
+    // El resultado definitivo se refleja de inmediato en el kárdex.
+    await this.sincronizarEstadoDeInscripcion(inscripcion, guardada);
+
     await this.registrarAuditoria(id, anterior, guardada, dto.motivo || null, usuarioId, esNueva);
 
     if (libro.estado === EstadoLibro.BORRADOR || libro.estado === EstadoLibro.REABIERTO) {
@@ -843,6 +932,8 @@ export class ServicioMateriasImpartidas {
     calificacion.modificadoPorId = usuarioId ?? null;
 
     const guardada = await this.repositorioCalificacion.save(calificacion);
+
+    await this.sincronizarEstadoDeInscripcion(inscripcion, guardada);
 
     await this.registrarAuditoria(
       materiaImpartidaId,
@@ -930,6 +1021,10 @@ export class ServicioMateriasImpartidas {
       .where('inscripcionMateriaId IN (SELECT id FROM inscripciones_materia WHERE materia_impartida_id = :id)', { id })
       .execute();
 
+    // Al cerrar el acta, el estado de cada inscripción queda congelado según
+    // el resultado definitivo. Es lo que alimenta el kárdex y los prerrequisitos.
+    await this.sincronizarEstadosAcademicosDeMateria(id);
+
     await this.repositorioCierre.save(
       this.repositorioCierre.create({
         libroId: libro.id,
@@ -1010,6 +1105,306 @@ export class ServicioMateriasImpartidas {
     const { contrasenaHash, ...resto } = usuario;
     void contrasenaHash;
     return resto;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Estado académico y prerrequisitos
+  // ---------------------------------------------------------------------------
+
+  /** Refleja el resultado definitivo de una calificación en su inscripción. */
+  private async sincronizarEstadoDeInscripcion(
+    inscripcion: InscripcionMateria,
+    calificacion: Calificacion | null,
+  ): Promise<void> {
+    const nuevoEstado = estadoInscripcionSegunCalificacion(
+      calificacion?.estadoDefinitivo ?? null,
+      inscripcion.estado,
+    );
+    if (nuevoEstado !== inscripcion.estado) {
+      inscripcion.estado = nuevoEstado;
+      await this.repositorioInscripcionMateria.save(inscripcion);
+    }
+  }
+
+  /** Recalcula el estado de todas las inscripciones de una materia impartida. */
+  private async sincronizarEstadosAcademicosDeMateria(
+    materiaImpartidaId: number,
+  ): Promise<void> {
+    const inscripciones = await this.repositorioInscripcionMateria.find({
+      where: { materiaImpartidaId },
+    });
+    if (inscripciones.length === 0) {
+      return;
+    }
+
+    const calificaciones = await this.repositorioCalificacion.find({
+      where: {
+        inscripcionMateriaId: In(inscripciones.map((inscripcion) => inscripcion.id)),
+      },
+    });
+    const porInscripcion = new Map(
+      calificaciones.map((calificacion) => [
+        calificacion.inscripcionMateriaId,
+        calificacion,
+      ]),
+    );
+
+    const cambios: InscripcionMateria[] = [];
+    for (const inscripcion of inscripciones) {
+      const nuevoEstado = estadoInscripcionSegunCalificacion(
+        porInscripcion.get(inscripcion.id)?.estadoDefinitivo ?? null,
+        inscripcion.estado,
+      );
+      if (nuevoEstado !== inscripcion.estado) {
+        inscripcion.estado = nuevoEstado;
+        cambios.push(inscripcion);
+      }
+    }
+
+    if (cambios.length > 0) {
+      await this.repositorioInscripcionMateria.save(cambios);
+    }
+
+    // Mantiene sincronizada la tabla histórica `inscripciones` que todavía
+    // usan la preinscripción y el endpoint de historial académico.
+    await this.sincronizarHistorialLegado(
+      materiaImpartidaId,
+      inscripciones,
+      porInscripcion,
+    );
+  }
+
+  private async sincronizarHistorialLegado(
+    materiaImpartidaId: number,
+    inscripciones: InscripcionMateria[],
+    calificacionesPorInscripcion: Map<number, Calificacion>,
+  ): Promise<void> {
+    const materia = await this.obtenerEntidad(materiaImpartidaId);
+    const grupo = await this.repositorioGrupo.findOne({
+      where: { id: materia.grupoId },
+    });
+    if (!grupo) {
+      return;
+    }
+
+    const legados = await this.repositorioInscripcionLegado.find({
+      where: {
+        materiaId: materia.materiaId,
+        gestion: materia.gestion,
+      },
+    });
+    const porEstudiante = new Map<number, Inscripcion>();
+    for (const legado of legados) {
+      const actual = porEstudiante.get(legado.estudianteId);
+      if (
+        !actual ||
+        new Date(legado.creadoEn).getTime() >
+          new Date(actual.creadoEn).getTime()
+      ) {
+        porEstudiante.set(legado.estudianteId, legado);
+      }
+    }
+
+    const cambios: Inscripcion[] = [];
+    const nuevos: Inscripcion[] = [];
+
+    for (const inscripcion of inscripciones) {
+      if (inscripcion.estado === EstadoInscripcionMateria.RETIRADO) {
+        continue;
+      }
+
+      const calificacion = calificacionesPorInscripcion.get(inscripcion.id);
+      const estadoLegado = this.estadoLegadoSegunCalificacion(
+        calificacion?.estadoDefinitivo ?? null,
+      );
+      const nota = calificacion?.notaDefinitiva ?? undefined;
+      const legado = porEstudiante.get(inscripcion.estudianteId);
+
+      if (legado) {
+        // Una convalidación prevalece sobre cualquier nota posterior.
+        if (legado.estado === EstadoInscripcion.CONVALIDADA) {
+          continue;
+        }
+        const cambiaEstado = legado.estado !== estadoLegado;
+        const cambiaNota =
+          nota !== undefined && legado.notaFinal !== nota;
+        if (cambiaEstado || cambiaNota) {
+          legado.estado = estadoLegado;
+          if (nota !== undefined) {
+            legado.notaFinal = nota;
+          }
+          cambios.push(legado);
+        }
+      } else {
+        const nuevo = this.repositorioInscripcionLegado.create({
+          estudianteId: inscripcion.estudianteId,
+          materiaId: materia.materiaId,
+          materiaPlanId: materia.materiaPlanId,
+          grupoId: materia.grupoId,
+          gestion: materia.gestion,
+          semestre: grupo.semestre,
+          estado: estadoLegado,
+          notaFinal: nota,
+        });
+        porEstudiante.set(inscripcion.estudianteId, nuevo);
+        nuevos.push(nuevo);
+      }
+    }
+
+    if (cambios.length > 0) {
+      await this.repositorioInscripcionLegado.save(cambios);
+    }
+    if (nuevos.length > 0) {
+      await this.repositorioInscripcionLegado.save(nuevos);
+    }
+  }
+
+  private estadoLegadoSegunCalificacion(
+    estado: EstadoCalificacionDefinitivo | null | undefined,
+  ): EstadoInscripcion {
+    if (estado === EstadoCalificacionDefinitivo.APROBADO) {
+      return EstadoInscripcion.APROBADO;
+    }
+    if (
+      estado === EstadoCalificacionDefinitivo.REPROBADO ||
+      estado === EstadoCalificacionDefinitivo.NO_PRESENTO
+    ) {
+      return EstadoInscripcion.REPROBADO;
+    }
+    return EstadoInscripcion.CURSANDO;
+  }
+
+  private async resolverMateriaPlanDeMateria(
+    materia: MateriaImpartida,
+  ): Promise<MateriaPlan | null> {
+    if (materia.materiaPlanId) {
+      return this.repositorioMateriaPlan.findOne({
+        where: { id: materia.materiaPlanId },
+        relations: ['materia'],
+      });
+    }
+
+    const grupo = await this.repositorioGrupo.findOne({
+      where: { id: materia.grupoId },
+    });
+    if (!grupo) {
+      return null;
+    }
+    return this.repositorioMateriaPlan.findOne({
+      where: {
+        planEstudioId: grupo.planEstudioId,
+        materiaId: materia.materiaId,
+      },
+      relations: ['materia'],
+    });
+  }
+
+  /**
+   * Devuelve el subconjunto de estudiantes que ya aprobaron el prerrequisito
+   * de la materia. Si la materia no tiene prerrequisito, todos quedan
+   * habilitados.
+   */
+  private async estudiantesHabilitados(
+    materia: MateriaImpartida,
+    estudianteIds: number[],
+  ): Promise<Set<number>> {
+    if (estudianteIds.length === 0) {
+      return new Set();
+    }
+
+    const materiaPlan = await this.resolverMateriaPlanDeMateria(materia);
+    if (!materiaPlan?.prerrequisitoId) {
+      return new Set(estudianteIds);
+    }
+
+    // `prerrequisitoId` apunta a la materia oficial (Materia.id). Para cruzar
+    // contra inscripciones se busca también la fila equivalente del plan.
+    const prerrequisitoMateriaId = materiaPlan.prerrequisitoId;
+    const prerrequisitoPlan = await this.repositorioMateriaPlan.findOne({
+      where: {
+        planEstudioId: materiaPlan.planEstudioId,
+        materiaId: prerrequisitoMateriaId,
+      },
+    });
+    const prerrequisitoPlanId = prerrequisitoPlan?.id ?? -1;
+
+    const filas = await this.repositorioInscripcionMateria
+      .createQueryBuilder('im')
+      .innerJoin('im.materiaImpartida', 'mi')
+      .select('im.estudianteId', 'estudianteId')
+      .where('im.estudianteId IN (:...estudianteIds)', { estudianteIds })
+      .andWhere('im.estado = :aprobado', {
+        aprobado: EstadoInscripcionMateria.APROBADO,
+      })
+      .andWhere(
+        '(mi.materiaPlanId = :prerrequisitoPlanId OR mi.materiaId = :prerrequisitoMateriaId)',
+        {
+          prerrequisitoPlanId,
+          prerrequisitoMateriaId,
+        },
+      )
+      .groupBy('im.estudianteId')
+      .getRawMany<{ estudianteId: number }>();
+
+    const habilitados = new Set(
+      filas.map((fila) => Number(fila.estudianteId)),
+    );
+
+    // Una convalidación aprobada del prerrequisito también habilita la materia.
+    const convalidadas = await this.repositorioConvalidacion.find({
+      where: {
+        estudianteId: In(estudianteIds),
+        materiaDestinoId: prerrequisitoMateriaId,
+        estado: EstadoConvalidacion.APROBADA,
+      },
+    });
+    for (const convalidacion of convalidadas) {
+      habilitados.add(convalidacion.estudianteId);
+    }
+
+    // Compatibilidad con historial previo al modelo de libros: si la materia
+    // ya figura aprobada o convalidada en `inscripciones`, se reconoce.
+    const aprobadasLegado = await this.repositorioInscripcionLegado.find({
+      where: {
+        estudianteId: In(estudianteIds),
+        materiaId: prerrequisitoMateriaId,
+        estado: In([
+          EstadoInscripcion.APROBADO,
+          EstadoInscripcion.CONVALIDADA,
+        ]),
+      },
+    });
+    for (const legado of aprobadasLegado) {
+      habilitados.add(legado.estudianteId);
+    }
+
+    return habilitados;
+  }
+
+  /** Lanza un error claro si el estudiante no aprobó el prerrequisito. */
+  private async validarPrerrequisitos(
+    materia: MateriaImpartida,
+    estudianteId: number,
+  ): Promise<void> {
+    const materiaPlan = await this.resolverMateriaPlanDeMateria(materia);
+    if (!materiaPlan?.prerrequisitoId) {
+      return;
+    }
+
+    const habilitados = await this.estudiantesHabilitados(materia, [estudianteId]);
+    if (habilitados.has(estudianteId)) {
+      return;
+    }
+
+    const prerrequisito = await this.repositorioMateria.findOne({
+      where: { id: materiaPlan.prerrequisitoId },
+    });
+    const etiqueta = prerrequisito
+      ? `${prerrequisito.codigo} - ${prerrequisito.nombre}`
+      : `la materia prerrequisito (ID ${materiaPlan.prerrequisitoId})`;
+    throw new BadRequestException(
+      `No se puede inscribir: primero debe aprobar el prerrequisito ${etiqueta}`,
+    );
   }
 
   // ---------------------------------------------------------------------------

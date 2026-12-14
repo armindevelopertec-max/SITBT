@@ -360,6 +360,11 @@ export class ServicioPlanesEstudio {
     if (existente) {
       throw new NotFoundException('Esta materia ya existe en el plan de estudio');
     }
+    if (prerrequisitoId && prerrequisitoId === materiaId) {
+      throw new BadRequestException(
+        'Una materia no puede ser prerrequisito de sí misma',
+      );
+    }
     await this.validarPrerrequisito(planId, semestre, prerrequisitoId);
     const materiaPlan = this.repositorioMateriaPlan.create({
       planEstudioId: planId,
@@ -385,17 +390,16 @@ export class ServicioPlanesEstudio {
       return;
     }
 
+    // `prerrequisitoId` referencia la materia oficial (Materia.id), no la fila
+    // del plan. Se busca su equivalente dentro del mismo plan para validar el
+    // semestre y mantener la coherencia con la malla y el portal.
     const prerrequisito = await this.repositorioMateriaPlan.findOne({
-      where: { id: prerrequisitoId },
+      where: { planEstudioId: planId, materiaId: prerrequisitoId },
     });
 
     if (!prerrequisito) {
-      throw new BadRequestException('El prerrequisito indicado no existe');
-    }
-
-    if (prerrequisito.planEstudioId !== planId) {
       throw new BadRequestException(
-        'El prerrequisito debe pertenecer al mismo plan de estudio',
+        'El prerrequisito indicado no existe en este plan de estudio',
       );
     }
 
@@ -417,7 +421,10 @@ export class ServicioPlanesEstudio {
     this.validarPlanEditable(plan);
 
     const dependientes = await this.repositorioMateriaPlan.count({
-      where: { planEstudioId: materiaPlan.planEstudioId, prerrequisitoId: materiaPlanId },
+      where: {
+        planEstudioId: materiaPlan.planEstudioId,
+        prerrequisitoId: materiaPlan.materiaId,
+      },
     });
     if (dependientes > 0) {
       throw new BadRequestException(
@@ -438,6 +445,11 @@ export class ServicioPlanesEstudio {
     const plan = await this.obtenerUno(materiaPlan.planEstudioId);
     this.validarPlanEditable(plan);
 
+    if (prerrequisitoId && prerrequisitoId === materiaPlan.materiaId) {
+      throw new BadRequestException(
+        'Una materia no puede ser prerrequisito de sí misma',
+      );
+    }
     await this.validarPrerrequisito(materiaPlan.planEstudioId, semestre, prerrequisitoId);
     materiaPlan.semestre = semestre;
     materiaPlan.horasSemanales = horasSemanales;
@@ -535,7 +547,9 @@ export class ServicioPlanesEstudio {
       order: { semestre: 'ASC', id: 'ASC' },
     });
 
-    const copiasPorOrigen = new Map<number, MateriaPlan>();
+    // El prerrequisito se guarda como Materia.id, así que la copia se indexa
+    // por materia oficial y no por el id de la fila del plan.
+    const copiasPorMateriaId = new Map<number, MateriaPlan>();
     for (const materia of materias) {
       const copia = manager.create(MateriaPlan, {
         planEstudioId: destinoId,
@@ -544,20 +558,21 @@ export class ServicioPlanesEstudio {
         horasSemanales: materia.horasSemanales,
         prerrequisitoId: null,
       });
-      copiasPorOrigen.set(materia.id, await manager.save(copia));
+      copiasPorMateriaId.set(materia.materiaId, await manager.save(copia));
     }
 
-    // Segunda pasada: traducir los prerrequisitos a los ids de la nueva versión.
+    // Segunda pasada: los prerrequisitos ya apuntan a la materia oficial, por
+    // lo que la copia conserva el mismo valor sin traducción.
     for (const materia of materias) {
       if (materia.prerrequisitoId == null) {
         continue;
       }
-      const copia = copiasPorOrigen.get(materia.id);
-      const copiaPrerrequisito = copiasPorOrigen.get(materia.prerrequisitoId);
+      const copia = copiasPorMateriaId.get(materia.materiaId);
+      const copiaPrerrequisito = copiasPorMateriaId.get(materia.prerrequisitoId);
       if (!copia || !copiaPrerrequisito) {
         continue;
       }
-      copia.prerrequisitoId = copiaPrerrequisito.id;
+      copia.prerrequisitoId = copiaPrerrequisito.materiaId;
       await manager.save(copia);
     }
   }

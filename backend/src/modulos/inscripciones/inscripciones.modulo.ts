@@ -6,9 +6,20 @@ import { ControladorInscripciones } from './inscripciones.controlador';
 import { Estudiante } from '../../entidades/estudiante.entidad';
 import { Materia } from '../../entidades/materia.entidad';
 import { Grupo } from '../../entidades/grupo.entidad';
+import { Gestion } from '../../entidades/gestion.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Inscripcion, Estudiante, Materia, Grupo])],
+  imports: [
+    TypeOrmModule.forFeature([
+      Inscripcion,
+      Estudiante,
+      Materia,
+      Grupo,
+      Gestion,
+      Periodo,
+    ]),
+  ],
   controllers: [ControladorInscripciones],
   providers: [ServicioInscripciones],
   exports: [ServicioInscripciones],

@@ -29,6 +29,25 @@ export function asegurarPeriodoAbierto(
 }
 
 /**
+ * Exige que el período esté en borrador. Se usa para las operaciones que
+ * construyen la estructura académica (grupos, materias impartidas, clonados).
+ * Una vez abierto el período la estructura queda congelada.
+ */
+export function asegurarPeriodoEnBorrador(
+  periodo: PeriodoConEstado | null | undefined,
+  accion: string,
+): void {
+  if (!periodo) {
+    throw new BadRequestException('El período indicado no existe');
+  }
+  if (periodo.estado !== EstadoPeriodo.BORRADOR) {
+    throw new BadRequestException(
+      `No se puede ${accion}: el ${etiqueta(periodo)} está en estado "${periodo.estado}" y la estructura solo se modifica mientras está en borrador`,
+    );
+  }
+}
+
+/**
  * Exige que el período no esté cerrado ni archivado. Se usa para operaciones
  * de planificación y gestión académica que sí se permiten en borrador.
  */

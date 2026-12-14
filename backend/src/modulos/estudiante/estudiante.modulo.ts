@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AsignacionDocente } from '../../entidades/asignacion-docente.entidad';
 import { Calificacion } from '../../entidades/calificacion.entidad';
+import { ConvalidacionEstudiante } from '../../entidades/convalidacion-estudiante.entidad';
 import { Estudiante } from '../../entidades/estudiante.entidad';
 import { InscripcionMateria } from '../../entidades/inscripcion-materia.entidad';
 import { LibroCalificaciones } from '../../entidades/libro-calificaciones.entidad';
@@ -20,6 +21,7 @@ import { ServicioEstudiante } from './estudiante.servicio';
       Calificacion,
       AsignacionDocente,
       LibroCalificaciones,
+      ConvalidacionEstudiante,
     ]),
   ],
   controllers: [ControladorEstudiante],
