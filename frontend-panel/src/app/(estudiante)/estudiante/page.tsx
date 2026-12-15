@@ -39,6 +39,24 @@ const textoNota = (materia: MateriaEstudiante) => {
   return nota != null ? String(nota) : '—';
 };
 
+// Período más reciente primero (gestión/período descendente).
+const pesoPeriodo = (numero?: string | number | null) => {
+  const texto = String(numero ?? '').trim().toUpperCase();
+  return texto === 'II' || texto === '2' ? 2 : texto === 'I' || texto === '1' ? 1 : 0;
+};
+
+const ordenarPorPeriodoReciente = (a: MateriaEstudiante, b: MateriaEstudiante) => {
+  const gestionA = Number(a.grupo?.periodo?.gestion ?? a.gestion ?? 0);
+  const gestionB = Number(b.grupo?.periodo?.gestion ?? b.gestion ?? 0);
+  if (gestionB !== gestionA) return gestionB - gestionA;
+
+  const periodoA = pesoPeriodo(a.grupo?.periodo?.numero);
+  const periodoB = pesoPeriodo(b.grupo?.periodo?.numero);
+  if (periodoB !== periodoA) return periodoB - periodoA;
+
+  return (b.grupo?.semestre ?? 0) - (a.grupo?.semestre ?? 0);
+};
+
 export default function PaginaPanelEstudiante() {
   const [cargando, setCargando] = useState(true);
   const [resumen, setResumen] = useState<ResumenEstudiante | null>(null);
@@ -51,11 +69,13 @@ export default function PaginaPanelEstudiante() {
       try {
         const [resumenResp, materiasResp] = await Promise.all([
           api.get('/estudiante/resumen'),
-          api.get('/estudiante/materias'),
+          api.get('/estudiante/materias', {
+            params: { incluirFinalizadas: true },
+          }),
         ]);
         if (!activo) return;
         setResumen(resumenResp.data);
-        setMaterias(materiasResp.data || []);
+        setMaterias([...(materiasResp.data || [])].sort(ordenarPorPeriodoReciente));
       } catch (error) {
         console.error('Error al cargar el panel del estudiante:', error);
       } finally {
@@ -193,7 +213,19 @@ export default function PaginaPanelEstudiante() {
                 </EncabezadoTabla>
                 <CuerpoTabla>
                   {materias.map((materia) => (
-                    <FilaTabla key={materia.inscripcionMateriaId}>
+                    <FilaTabla
+                      key={materia.inscripcionMateriaId}
+                      className={
+                        materia.libroEstado === 'cerrado'
+                          ? 'bg-muted/40 dark:bg-muted/25'
+                          : undefined
+                      }
+                      title={
+                        materia.libroEstado === 'cerrado'
+                          ? 'Libro de calificaciones cerrado'
+                          : undefined
+                      }
+                    >
                       <CeldaTabla>
                         <div className="text-sm font-medium text-foreground">
                           {materia.materia?.nombre}

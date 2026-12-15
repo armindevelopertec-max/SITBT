@@ -48,6 +48,7 @@ export interface MateriaEstudiante {
   inscripcionMateriaId: number;
   materiaImpartidaId: number | null;
   estadoInscripcion: string;
+  libroEstado?: string | null;
   gestion: string | null;
   materia: { id: number; codigo: string; nombre: string } | null;
   grupo: GrupoEstudiante | null;
@@ -94,6 +95,7 @@ export interface MateriaMallaEstudiante {
   estado: EstadoMateriaMalla;
   notaFinal: number | null;
   gestion: string | null;
+  periodo: string | null;
   prerrequisito: { codigo: string; nombre: string } | null;
 }
 

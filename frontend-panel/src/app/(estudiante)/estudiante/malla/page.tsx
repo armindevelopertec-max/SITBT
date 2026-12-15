@@ -321,8 +321,19 @@ export default function PaginaMallaEstudiante() {
                                   {materia.prerrequisito.nombre}
                                 </span>
                               ) : null}
-                              {materia.gestion ? (
-                                <span>Gestión {materia.gestion}</span>
+                              {materia.gestion || materia.periodo ? (
+                                <span>
+                                  {[
+                                    materia.gestion
+                                      ? `Gestión ${materia.gestion}`
+                                      : null,
+                                    materia.periodo
+                                      ? `Periodo ${materia.periodo}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
                               ) : null}
                             </div>
                           </div>

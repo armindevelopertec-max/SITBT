@@ -5,7 +5,6 @@ import {
   Body,
   Patch,
   Param,
-  Delete,
   Query,
   UseGuards,
   ParseIntPipe,
@@ -90,13 +89,10 @@ export class ControladorPagos {
     return this.servicio.actualizar(id, actualizarPagoDto);
   }
 
+  // Sin DELETE: un pago no se borra, se anula (PATCH :id/anular) para
+  // conservar el registro contable.
   @Patch(':id/anular')
   anular(@Param('id', ParseIntPipe) id: number) {
     return this.servicio.anular(id);
-  }
-
-  @Delete(':id')
-  eliminar(@Param('id', ParseIntPipe) id: number) {
-    return this.servicio.eliminar(id);
   }
 }

@@ -395,6 +395,17 @@ export default function PaginaPreinscripcion() {
     }
   };
 
+  // Al entrar al paso de grupos se vuelven a pedir: el backend crea los que
+  // falten para los semestres seleccionados (período abierto).
+  useEffect(() => {
+    if (paso !== 'groups' || !estudianteSeleccionado) return;
+    const semestres = Array.from(
+      new Set(materiasSeleccionadas.map((materia) => Number(materia.semestre))),
+    ).sort((a, b) => a - b);
+    void obtenerGrupos(estudianteSeleccionado, semestres);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paso]);
+
   const alternarMateria = (materia: MateriaAInscribir) => {
     setMateriasSeleccionadas((anteriores) => {
       const existe = anteriores.find((materiaSeleccionada) => materiaSeleccionada.materiaId === materia.materiaId);
@@ -947,8 +958,7 @@ export default function PaginaPreinscripcion() {
               </div>
               {gruposDelSemestre.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                  No hay grupos creados para el semestre {semestre}. Se crearán automáticamente al
-                  continuar.
+                  No hay grupos creados para el semestre {semestre}.
                 </p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">

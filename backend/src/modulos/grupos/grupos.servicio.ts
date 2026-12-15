@@ -208,7 +208,10 @@ export class ServicioGrupos {
     asegurarPeriodoAbierto(periodo, accion);
   }
 
-  async crear(crearGrupoDto: CrearGrupoDto): Promise<Grupo> {
+  async crear(
+    crearGrupoDto: CrearGrupoDto,
+    opciones?: { permitirPeriodoAbierto?: boolean },
+  ): Promise<Grupo> {
     const carrera = await this.repositorioCarrera.findOne({ where: { id: crearGrupoDto.carreraId } });
     if (!carrera) {
       throw new NotFoundException(`Carrera con ID ${crearGrupoDto.carreraId} no encontrada`);
@@ -222,7 +225,13 @@ export class ServicioGrupos {
     const plan = await this.resolverPlanDeCarrera(crearGrupoDto.carreraId, crearGrupoDto.planEstudioId);
 
     const periodo = await this.resolverPeriodo(crearGrupoDto.periodoId);
-    asegurarPeriodoEnBorrador(periodo, 'crear grupos');
+    // La creación manual exige borrador; la automática de preinscripción
+    // ocurre con el período abierto (solo se prohíbe cerrado/archivado).
+    if (opciones?.permitirPeriodoAbierto) {
+      asegurarPeriodoEditable(periodo, 'crear grupos');
+    } else {
+      asegurarPeriodoEnBorrador(periodo, 'crear grupos');
+    }
     const gestion = periodo.gestion?.anio;
     if (!gestion) {
       throw new BadRequestException(`El periodo ${periodo.numero} no tiene una gestión asociada`);

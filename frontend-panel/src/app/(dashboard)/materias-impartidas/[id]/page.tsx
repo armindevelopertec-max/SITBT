@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { Migas } from '@/componentes/iu/migas';
 import { BuscadorFiltro } from '@/componentes/iu/barra-filtros';
@@ -142,6 +142,10 @@ export default function PaginaDetalleMateriaImpartida() {
     notaSegundaTurno: '',
     motivo: '',
   });
+  const [edicionesNotas, setEdicionesNotas] = useState<Record<number, { parcial1: string; parcial2: string; segundoTurno: string }>>({});
+  const [guardandoFila, setGuardandoFila] = useState<number | null>(null);
+  const edicionesNotasRef = useRef<Record<number, { parcial1: string; parcial2: string; segundoTurno: string }>>({});
+  useEffect(() => { edicionesNotasRef.current = edicionesNotas; }, [edicionesNotas]);
 
   // Cierre
   const [modalCerrarAbierto, setModalCerrarAbierto] = useState(false);
@@ -198,12 +202,31 @@ export default function PaginaDetalleMateriaImpartida() {
     }
   };
 
+  const valorNotaInput = (nota: number | null | undefined, estado: string | null | undefined) => {
+    if (estado === 'ausente') return 'AUS';
+    if (nota == null) return '';
+    return String(nota);
+  };
+
   const cargarLibro = async () => {
     setCargandoLibro(true);
     try {
       const respuesta = await api.get(`/materias-impartidas/${materiaImpartidaId}/libro`);
-      setFilasLibro(respuesta.data.filas || []);
+      const filas: FilaLibroCalificaciones[] = respuesta.data.filas || [];
+      setFilasLibro(filas);
       setLibroEstado(respuesta.data.libro?.estado || 'sin_iniciar');
+      setEdicionesNotas(
+        Object.fromEntries(
+          filas.map((f) => [
+            f.inscripcionMateriaId,
+            {
+              parcial1: valorNotaInput(f.calificacion?.parcial1, f.calificacion?.parcial1Estado),
+              parcial2: valorNotaInput(f.calificacion?.parcial2, f.calificacion?.parcial2Estado),
+              segundoTurno: f.calificacion?.notaSegundaTurno != null ? String(f.calificacion.notaSegundaTurno) : '',
+            },
+          ]),
+        ),
+      );
     } catch (error) {
       console.error('Error al obtener el libro:', error);
     } finally {
@@ -339,6 +362,100 @@ export default function PaginaDetalleMateriaImpartida() {
   };
 
   // ---- Calificaciones ----
+  const actualizarNotaInline = (inscripcionMateriaId: number, campo: 'parcial1' | 'parcial2' | 'segundoTurno', valor: string) => {
+    setEdicionesNotas((prev) => ({
+      ...prev,
+      [inscripcionMateriaId]: {
+        parcial1: prev[inscripcionMateriaId]?.parcial1 ?? '',
+        parcial2: prev[inscripcionMateriaId]?.parcial2 ?? '',
+        segundoTurno: prev[inscripcionMateriaId]?.segundoTurno ?? '',
+        [campo]: valor,
+      },
+    }));
+  };
+
+  const parsearNotaInline = (valor: string): { estado: EstadoRegistroNota; nota?: number } | { error: string } => {
+    const v = valor.trim();
+    if (v === '') return { estado: 'sin_registrar' };
+    if (v.toUpperCase() === 'AUS' || v.toUpperCase() === 'A') return { estado: 'ausente' };
+    if (!/^\d+$/.test(v)) return { error: 'Usa un número (0-100) o AUS.' };
+    const n = Number(v);
+    if (n < 0 || n > 100) return { error: 'La nota debe estar entre 0 y 100.' };
+    return { estado: 'registrado', nota: n };
+  };
+
+  const guardarNotasInline = async (fila: FilaLibroCalificaciones) => {
+    if (libroEstado === 'cerrado') return;
+    const edicion = edicionesNotasRef.current[fila.inscripcionMateriaId];
+    if (!edicion) return;
+
+    const originalP1 = valorNotaInput(fila.calificacion?.parcial1, fila.calificacion?.parcial1Estado);
+    const originalP2 = valorNotaInput(fila.calificacion?.parcial2, fila.calificacion?.parcial2Estado);
+    const original2T = fila.calificacion?.notaSegundaTurno != null ? String(fila.calificacion.notaSegundaTurno) : '';
+    if (
+      edicion.parcial1.trim().toUpperCase() === originalP1.trim().toUpperCase() &&
+      edicion.parcial2.trim().toUpperCase() === originalP2.trim().toUpperCase() &&
+      edicion.segundoTurno.trim() === original2T.trim()
+    ) {
+      return; // sin cambios
+    }
+
+    const p1 = parsearNotaInline(edicion.parcial1);
+    const p2 = parsearNotaInline(edicion.parcial2);
+    if ('error' in p1) {
+      alert(`Parcial 1: ${p1.error}`);
+      setEdicionesNotas((prev) => ({ ...prev, [fila.inscripcionMateriaId]: { ...(prev[fila.inscripcionMateriaId] || { parcial1: originalP1, parcial2: originalP2, segundoTurno: original2T }), parcial1: originalP1 } }));
+      return;
+    }
+    if ('error' in p2) {
+      alert(`Parcial 2: ${p2.error}`);
+      setEdicionesNotas((prev) => ({ ...prev, [fila.inscripcionMateriaId]: { ...(prev[fila.inscripcionMateriaId] || { parcial1: originalP1, parcial2: originalP2, segundoTurno: original2T }), parcial2: originalP2 } }));
+      return;
+    }
+
+    const segundoTurnoValor = edicion.segundoTurno.trim();
+    let nota2T: number | undefined;
+    if (segundoTurnoValor !== '') {
+      if (!/^\d+$/.test(segundoTurnoValor)) {
+        alert('2.º turno: usa un número (0-100).');
+        setEdicionesNotas((prev) => ({ ...prev, [fila.inscripcionMateriaId]: { ...(prev[fila.inscripcionMateriaId] || { parcial1: originalP1, parcial2: originalP2, segundoTurno: original2T }), segundoTurno: original2T } }));
+        return;
+      }
+      nota2T = Number(segundoTurnoValor);
+      if (nota2T < 0 || nota2T > 100) {
+        alert('2.º turno: la nota debe estar entre 0 y 100.');
+        setEdicionesNotas((prev) => ({ ...prev, [fila.inscripcionMateriaId]: { ...(prev[fila.inscripcionMateriaId] || { parcial1: originalP1, parcial2: originalP2, segundoTurno: original2T }), segundoTurno: original2T } }));
+        return;
+      }
+    }
+
+    setGuardandoFila(fila.inscripcionMateriaId);
+    try {
+      const cuerpo: Record<string, unknown> = { inscripcionMateriaId: fila.inscripcionMateriaId };
+      cuerpo.parcial1Estado = p1.estado;
+      if (p1.estado === 'registrado') cuerpo.parcial1 = p1.nota;
+      cuerpo.parcial2Estado = p2.estado;
+      if (p2.estado === 'registrado') cuerpo.parcial2 = p2.nota;
+
+      const estado2TActual = fila.calificacion?.estado2T;
+      if (nota2T !== undefined && (estado2TActual === 'habilitado' || estado2TActual === 'calificado')) {
+        cuerpo.estado2T = 'calificado';
+        cuerpo.notaSegundaTurno = nota2T;
+      }
+
+      await api.post(`/materias-impartidas/${materiaImpartidaId}/calificaciones`, cuerpo);
+      await recargarResumen();
+    } catch (error) {
+      alert(mensajeDeError(error, 'Error al registrar la calificación'));
+      setEdicionesNotas((prev) => ({
+        ...prev,
+        [fila.inscripcionMateriaId]: { parcial1: originalP1, parcial2: originalP2, segundoTurno: original2T },
+      }));
+    } finally {
+      setGuardandoFila(null);
+    }
+  };
+
   const abrirEditarCalificacion = (fila: FilaLibroCalificaciones) => {
     const c = fila.calificacion;
     setFilaEditando(fila);
@@ -706,6 +823,9 @@ export default function PaginaDetalleMateriaImpartida() {
                   <p className="text-sm text-muted-foreground">
                     {filasLibro.length} estudiante(s) · {pendientes} pendiente(s) · Estado: {ETIQUETAS_ESTADO_NOTAS[libroEstado] || libroEstado}
                   </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Ingresa la nota (0–100) o <span className="font-medium">AUS</span> en Parcial 1/2 y se guarda al salir de la celda (Enter). Si figura habilitado, carga la nota del 2.º turno en esa celda; para otros casos usa “Notas”.
+                  </p>
                 </div>
                 <Boton variante="contorno" onClick={cargarLibro} disabled={cargandoLibro}>
                   <RefreshCw className="w-4 h-4 mr-2" />
@@ -748,6 +868,13 @@ export default function PaginaDetalleMateriaImpartida() {
                     ) : (
                       filasLibro.map((fila, indice) => {
                         const c = fila.calificacion;
+                        const edicion = edicionesNotas[fila.inscripcionMateriaId] || {
+                          parcial1: valorNotaInput(c?.parcial1, c?.parcial1Estado),
+                          parcial2: valorNotaInput(c?.parcial2, c?.parcial2Estado),
+                          segundoTurno: c?.notaSegundaTurno != null ? String(c.notaSegundaTurno) : '',
+                        };
+                        const bloqueado = libroEstado === 'cerrado' || guardandoFila === fila.inscripcionMateriaId || fila.estadoInscripcion === 'retirado';
+                        const habilitado2T = c?.estado2T === 'habilitado' || c?.estado2T === 'calificado';
                         return (
                           <FilaTabla key={fila.inscripcionMateriaId}>
                             <CeldaTabla className="text-muted-foreground">{indice + 1}</CeldaTabla>
@@ -755,15 +882,64 @@ export default function PaginaDetalleMateriaImpartida() {
                               <div className="text-sm font-medium">{nombrePersona(fila.estudiante?.persona)}</div>
                               <div className="text-xs text-muted-foreground">{fila.estudiante?.persona?.ci}</div>
                             </CeldaTabla>
-                            <CeldaTabla>{c?.parcial1 != null ? c.parcial1 : c?.parcial1Estado === 'ausente' ? 'AUS' : '—'}</CeldaTabla>
-                            <CeldaTabla>{c?.parcial2 != null ? c.parcial2 : c?.parcial2Estado === 'ausente' ? 'AUS' : '—'}</CeldaTabla>
-                            <CeldaTabla className="font-medium">{c?.promedioFinal != null ? c.promedioFinal : '—'}</CeldaTabla>
+                            <CeldaTabla>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={edicion.parcial1}
+                                disabled={bloqueado}
+                                placeholder="—"
+                                onChange={(e) => actualizarNotaInline(fila.inscripcionMateriaId, 'parcial1', e.target.value)}
+                                onBlur={() => guardarNotasInline(fila)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                className="w-20 rounded-md border border-input bg-background px-2 py-1 text-sm text-center text-foreground disabled:opacity-60"
+                                title="Número 0-100 o AUS"
+                              />
+                            </CeldaTabla>
+                            <CeldaTabla>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={edicion.parcial2}
+                                disabled={bloqueado}
+                                placeholder="—"
+                                onChange={(e) => actualizarNotaInline(fila.inscripcionMateriaId, 'parcial2', e.target.value)}
+                                onBlur={() => guardarNotasInline(fila)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                className="w-20 rounded-md border border-input bg-background px-2 py-1 text-sm text-center text-foreground disabled:opacity-60"
+                                title="Número 0-100 o AUS"
+                              />
+                            </CeldaTabla>
+                            <CeldaTabla className="font-medium">
+                              {guardandoFila === fila.inscripcionMateriaId ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                              ) : (
+                                c?.promedioFinal != null ? c.promedioFinal : '—'
+                              )}
+                            </CeldaTabla>
                             <CeldaTabla>
                               <Insignia variante={VARIANTES_OBSERVACION[c?.observacion || 'pendiente'] || 'contorno'}>
                                 {ETIQUETAS_OBSERVACION[c?.observacion || 'pendiente'] || 'PENDIENTE'}
                               </Insignia>
                             </CeldaTabla>
-                            <CeldaTabla>{c?.notaSegundaTurno != null ? c.notaSegundaTurno : c?.estado2T === 'habilitado' ? 'Habilitado' : '—'}</CeldaTabla>
+                            <CeldaTabla>
+                              {habilitado2T ? (
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={edicion.segundoTurno}
+                                  disabled={bloqueado}
+                                  placeholder={c?.estado2T === 'habilitado' ? 'Habilitado' : 'Nota 2T'}
+                                  onChange={(e) => actualizarNotaInline(fila.inscripcionMateriaId, 'segundoTurno', e.target.value)}
+                                  onBlur={() => guardarNotasInline(fila)}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                  className="w-24 rounded-md border border-input bg-background px-2 py-1 text-sm text-center text-foreground disabled:opacity-60"
+                                  title="Nota de segundo turno (0-100)"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </CeldaTabla>
                             <CeldaTabla className="font-medium">{c?.notaDefinitiva != null ? c.notaDefinitiva : '—'}</CeldaTabla>
                             <CeldaTabla className="text-right">
                               <Boton

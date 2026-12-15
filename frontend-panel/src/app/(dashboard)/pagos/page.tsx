@@ -17,9 +17,9 @@ import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
 import { cn, formatearFecha, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
 import {
+  Ban,
   Search,
   Plus,
-  Trash2,
   Loader2,
   Receipt,
   Users,
@@ -78,7 +78,13 @@ interface Estudiante {
 interface Gestion {
   id: number;
   anio: string;
+  estado?: string;
+  esActual?: boolean;
+  periodos?: { id: number; numero: string; estado: string }[];
 }
+
+const periodoAbiertoDe = (gestion?: Gestion) =>
+  gestion?.periodos?.find((periodo) => periodo.estado === 'abierto');
 
 const variantesEstado: Record<string, 'exito' | 'advertencia' | 'error'> = {
   pagado: 'exito',
@@ -217,20 +223,42 @@ export default function PaginaPagos() {
 
   const seleccionarConcepto = (valor: string) => {
     const concepto = conceptos.find((c) => c.id.toString() === valor);
+    const gestion = gestiones.find((g) => g.anio === datosFormulario.gestion);
     setDatosFormulario((actual) => ({
       ...actual,
       conceptoId: valor,
       monto: concepto ? String(concepto.montoPredeterminado ?? '') : actual.monto,
+      periodo: periodoAbiertoDe(gestion)?.numero ?? actual.periodo,
+    }));
+  };
+
+  const seleccionarGestion = (valor: string) => {
+    const gestion = gestiones.find((g) => g.anio === valor);
+    setDatosFormulario((actual) => ({
+      ...actual,
+      gestion: valor,
+      periodo: periodoAbiertoDe(gestion)?.numero ?? '',
     }));
   };
 
   const abrirModalNuevo = () => {
-    const anioActual = new Date().getFullYear().toString();
+    const gestionConAbierto = gestiones.find((g) => periodoAbiertoDe(g));
+    const gestionFiltro = gestiones.find((g) => g.anio === filtroGestion);
+    const gestionDefecto =
+      gestionFiltro ?? gestionConAbierto ?? gestiones.find((g) => g.esActual) ?? gestiones[0];
+    const periodoFiltroAbierto =
+      filtroPeriodo &&
+      gestionDefecto?.periodos?.some(
+        (periodo) => periodo.numero === filtroPeriodo && periodo.estado === 'abierto',
+      )
+        ? filtroPeriodo
+        : undefined;
     setDatosFormulario({
       estudianteId: null,
       conceptoId: '',
-      gestion: filtroGestion || anioActual,
-      periodo: filtroPeriodo || 'I',
+      gestion:
+        gestionDefecto?.anio ?? filtroGestion ?? new Date().getFullYear().toString(),
+      periodo: periodoFiltroAbierto ?? periodoAbiertoDe(gestionDefecto)?.numero ?? '',
       monto: '',
       fechaPago: new Date().toISOString().split('T')[0],
       metodoPago: 'efectivo',
@@ -247,6 +275,10 @@ export default function PaginaPagos() {
   const crear = async () => {
     if (!datosFormulario.estudianteId || !datosFormulario.conceptoId || !datosFormulario.monto) {
       setErrorModal('Completa el estudiante, el concepto y el monto.');
+      return;
+    }
+    if (!datosFormulario.gestion || !datosFormulario.periodo) {
+      setErrorModal('Selecciona una gestión con un período abierto.');
       return;
     }
 
@@ -304,6 +336,14 @@ export default function PaginaPagos() {
   });
 
   const hayFiltros = !!(terminoBusqueda || filtroGestion || filtroPeriodo || filtroEstado);
+
+  const gestionFormulario = gestiones.find((g) => g.anio === datosFormulario.gestion);
+  const opcionesPeriodoFormulario = (
+    gestionFormulario?.periodos?.filter((periodo) => periodo.estado === 'abierto') ?? []
+  ).map((periodo) => ({
+    value: periodo.numero,
+    etiqueta: `Periodo ${periodo.numero} · Abierto`,
+  }));
 
   return (
     <div className="space-y-6">
@@ -406,7 +446,7 @@ export default function PaginaPagos() {
                 <FilaTabla>
                   <CeldaEncabezado>Estudiante</CeldaEncabezado>
                   <CeldaEncabezado>Concepto</CeldaEncabezado>
-                  <CeldaEncabezado>Período</CeldaEncabezado>
+                  <CeldaEncabezado>Gestión / Período</CeldaEncabezado>
                   <CeldaEncabezado className="text-right">Monto</CeldaEncabezado>
                   <CeldaEncabezado>Fecha</CeldaEncabezado>
                   <CeldaEncabezado>Método</CeldaEncabezado>
@@ -468,10 +508,10 @@ export default function PaginaPagos() {
                           <Boton
                             variante="fantasma"
                             tamano="icono"
-                            title="Anular pago"
+                            title="Anular pago (no elimina el registro)"
                             onClick={() => setPagoAnulando(pago)}
                           >
-                            <Trash2 className="h-4 w-4 text-red-500" />
+                            <Ban className="h-4 w-4 text-red-500" />
                           </Boton>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
@@ -595,17 +635,34 @@ export default function PaginaPagos() {
               value={datosFormulario.fechaPago}
               onChange={(e) => setDatosFormulario({ ...datosFormulario, fechaPago: e.target.value })}
             />
-            <Entrada
+            <Selector
               etiqueta="Gestión *"
+              placeholder="Seleccionar..."
               value={datosFormulario.gestion}
-              onChange={(e) => setDatosFormulario({ ...datosFormulario, gestion: e.target.value })}
-              placeholder="2026"
+              onChange={(e) => seleccionarGestion(e.target.value)}
+              opciones={gestiones.map((g) => {
+                const abierto = periodoAbiertoDe(g);
+                return {
+                  value: g.anio,
+                  etiqueta: abierto
+                    ? `${g.anio} · Periodo ${abierto.numero} abierto`
+                    : g.estado === 'cerrada'
+                      ? `${g.anio} · Cerrada`
+                      : g.anio,
+                };
+              })}
             />
             <Selector
               etiqueta="Período *"
+              placeholder={
+                opcionesPeriodoFormulario.length === 0
+                  ? 'Sin período abierto'
+                  : 'Seleccionar...'
+              }
               value={datosFormulario.periodo}
               onChange={(e) => setDatosFormulario({ ...datosFormulario, periodo: e.target.value })}
-              opciones={OPCIONES_PERIODO}
+              opciones={opcionesPeriodoFormulario}
+              disabled={opcionesPeriodoFormulario.length === 0}
             />
           </div>
 
@@ -659,7 +716,7 @@ export default function PaginaPagos() {
         alCerrar={() => setPagoAnulando(null)}
         alConfirmar={anular}
         titulo="Anular pago"
-        mensaje={`¿Anular el pago de "${pagoAnulando?.estudiante?.persona?.nombres} ${pagoAnulando?.estudiante?.persona?.apellidoPaterno}"? El registro quedará marcado como anulado.`}
+        mensaje={`¿Anular el pago de "${pagoAnulando?.estudiante?.persona?.nombres} ${pagoAnulando?.estudiante?.persona?.apellidoPaterno}"${pagoAnulando?.concepto?.nombre ? ` (${pagoAnulando.concepto.nombre})` : ''}? No se eliminará el registro: quedará marcado como anulado y dejará de contar como pagado.`}
         textoConfirmar="Anular"
         variante="destructivo"
         cargando={cargandoGuardado}

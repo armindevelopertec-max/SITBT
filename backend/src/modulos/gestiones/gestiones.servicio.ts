@@ -535,6 +535,8 @@ export class ServicioGestiones {
         );
       }
 
+      await this.cerrarLibrosSinInscritos(manager, periodo.id, usuarioId);
+
       const resumen = await this.resumenPeriodo(manager, periodo.id);
       const librosSinCerrar = Number(resumen.librosSinCerrar ?? 0);
       if (librosSinCerrar > 0) {
@@ -691,6 +693,8 @@ export class ServicioGestiones {
       );
     }
 
+    await this.cerrarLibrosSinInscritos(manager, periodo.id, usuarioId);
+
     const resumen = await this.resumenPeriodo(manager, periodo.id);
     const librosSinCerrar = Number(resumen.librosSinCerrar ?? 0);
     if (librosSinCerrar > 0) {
@@ -735,8 +739,36 @@ export class ServicioGestiones {
   }
 
   /**
+   * Cierra los libros de materias sin ninguna inscripción: no se dictaron
+   * (el listado las oculta) y no deben bloquear el cierre del período.
+   */
+  private async cerrarLibrosSinInscritos(
+    manager: EntityManager,
+    periodoId: number,
+    usuarioId: number | null,
+  ): Promise<void> {
+    await manager.query(
+      `UPDATE libros_calificaciones lc
+          SET estado = 'cerrado',
+              cerrado_en = NOW(),
+              cerrado_por = $2,
+              actualizado_en = NOW()
+         FROM materias_impartidas mi
+        WHERE mi.id = lc.materia_impartida_id
+          AND mi.periodo_id = $1
+          AND lc.estado <> 'cerrado'
+          AND NOT EXISTS (
+            SELECT 1 FROM inscripciones_materia im
+             WHERE im.materia_impartida_id = mi.id
+          )`,
+      [periodoId, usuarioId],
+    );
+  }
+
+  /**
    * Conteos del período para el acta. `librosSinCerrar` es la condición que
-   * impide cerrar el período.
+   * impide cerrar el período: solo cuenta libros de materias con al menos
+   * un estudiante activo (las materias sin inscritos no se dictan).
    */
   private async resumenPeriodo(
     manager: EntityManager,
@@ -754,7 +786,12 @@ export class ServicioGestiones {
            WHERE mi.periodo_id = $1 AND lc.estado = 'cerrado') AS "librosCerrados",
          (SELECT COUNT(*)::int FROM libros_calificaciones lc
             JOIN materias_impartidas mi ON mi.id = lc.materia_impartida_id
-           WHERE mi.periodo_id = $1 AND lc.estado <> 'cerrado') AS "librosSinCerrar",
+           WHERE mi.periodo_id = $1 AND lc.estado <> 'cerrado'
+             AND EXISTS (
+               SELECT 1 FROM inscripciones_materia im
+                WHERE im.materia_impartida_id = mi.id
+                  AND im.estado <> 'retirado'
+             )) AS "librosSinCerrar",
          (SELECT COUNT(*)::int FROM inscripciones_materia im
             JOIN materias_impartidas mi ON mi.id = im.materia_impartida_id
            WHERE mi.periodo_id = $1) AS "inscripciones"`,

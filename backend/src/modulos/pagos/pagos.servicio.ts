@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Pago, EstadoPago, MetodoPago } from '../../entidades/pago.entidad';
-import { ConceptoPago, EstadoConceptoPago } from '../../entidades/concepto-pago.entidad';
+import { ConceptoPago, EstadoConceptoPago, TipoConceptoPago } from '../../entidades/concepto-pago.entidad';
+import { Gestion } from '../../entidades/gestion.entidad';
+import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 import { CrearPagoDto } from './dto/crear-pago.dto';
 import { ActualizarPagoDto } from './dto/actualizar-pago.dto';
 
@@ -13,6 +15,8 @@ export class ServicioPagos {
     private repositorioPago: Repository<Pago>,
     @InjectRepository(ConceptoPago)
     private repositorioConcepto: Repository<ConceptoPago>,
+    @InjectRepository(Gestion)
+    private repositorioGestion: Repository<Gestion>,
   ) {}
 
   async listarConceptos(): Promise<ConceptoPago[]> {
@@ -22,7 +26,132 @@ export class ServicioPagos {
     });
   }
 
+  /**
+   * Un pago solo puede registrarse en un período abierto. Si no se indica
+   * período, se asigna el abierto de la gestión.
+   */
+  private async validarGestionPeriodoAbierto(
+    gestionAnio: string,
+    periodoNumero?: string,
+  ): Promise<{ gestion: string; periodo: string }> {
+    const anio = gestionAnio?.trim();
+    const gestion = await this.repositorioGestion.findOne({
+      where: { anio },
+      relations: ['periodos'],
+    });
+    if (!gestion) {
+      throw new BadRequestException(`La gestión ${anio || '(vacía)'} no existe`);
+    }
+
+    const periodos = gestion.periodos ?? [];
+    const numero = periodoNumero?.trim();
+    if (!numero) {
+      const abierto = periodos.find((p) => p.estado === EstadoPeriodo.ABIERTO);
+      if (!abierto) {
+        throw new BadRequestException(
+          `La gestión ${gestion.anio} no tiene un período abierto para registrar pagos`,
+        );
+      }
+      return { gestion: gestion.anio, periodo: abierto.numero };
+    }
+
+    const periodo = periodos.find((p) => p.numero === numero);
+    if (!periodo) {
+      throw new BadRequestException(
+        `La gestión ${gestion.anio} no tiene el Periodo ${numero}`,
+      );
+    }
+    if (periodo.estado !== EstadoPeriodo.ABIERTO) {
+      throw new BadRequestException(
+        `El Periodo ${numero} de la gestión ${gestion.anio} está ${periodo.estado}: solo se pueden registrar pagos en el período abierto`,
+      );
+    }
+
+    return { gestion: gestion.anio, periodo: periodo.numero };
+  }
+
+  private nombreCubrePeriodo(nombre: string | undefined, periodoNumero: string): boolean {
+    if (!nombre) return false;
+    const tokens = nombre.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+    const romanos = tokens.filter((token) => token === 'I' || token === 'II');
+    if (romanos.length === 0) return true;
+    return romanos.some((romano) => romano === periodoNumero.toUpperCase());
+  }
+
+  private pagoCubrePeriodo(pago: Pago, periodoNumero: string): boolean {
+    if (pago.periodo) return pago.periodo.toUpperCase() === periodoNumero.toUpperCase();
+    return this.nombreCubrePeriodo(pago.concepto?.nombre, periodoNumero);
+  }
+
+  /**
+   * Evita pagos duplicados: el concepto único se paga una sola vez en toda
+   * la carrera del estudiante; el semestral, una vez por gestión/período.
+   * Solo bloquean los pagos ya registrados como "pagado" (un anulado se
+   * puede reemplazar).
+   */
+  private async validarPagoDuplicado(
+    datos: {
+      estudianteId: number;
+      conceptoId: number;
+      gestion: string;
+      periodo?: string;
+      estado?: EstadoPago;
+    },
+    excluirPagoId?: number,
+  ): Promise<void> {
+    if ((datos.estado ?? EstadoPago.PAGADO) === EstadoPago.ANULADO) return;
+
+    const concepto = await this.repositorioConcepto.findOne({
+      where: { id: datos.conceptoId },
+    });
+    if (!concepto) {
+      throw new BadRequestException('El concepto de pago no existe');
+    }
+
+    const existentes = await this.repositorioPago.find({
+      where: { estudianteId: datos.estudianteId, estado: EstadoPago.PAGADO },
+      relations: ['concepto'],
+    });
+    const candidatos = existentes.filter((pago) => pago.id !== excluirPagoId);
+
+    if (concepto.tipo === TipoConceptoPago.UNICO) {
+      const duplicado = candidatos.find(
+        (pago) => pago.concepto?.tipo === TipoConceptoPago.UNICO,
+      );
+      if (duplicado) {
+        const fecha = new Date(duplicado.fechaPago).toISOString().slice(0, 10);
+        throw new ConflictException(
+          `El estudiante ya pagó el pago único "${duplicado.concepto.nombre}" (${duplicado.gestion}${duplicado.periodo ? ` Periodo ${duplicado.periodo}` : ''}, ${fecha}). Este concepto se registra una sola vez.`,
+        );
+      }
+      return;
+    }
+
+    if (concepto.tipo === TipoConceptoPago.SEMESTRAL && datos.periodo) {
+      const duplicado = candidatos.find(
+        (pago) =>
+          pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL &&
+          pago.gestion === datos.gestion &&
+          this.pagoCubrePeriodo(pago, datos.periodo as string),
+      );
+      if (duplicado) {
+        throw new ConflictException(
+          `El estudiante ya pagó "${duplicado.concepto.nombre}" para la gestión ${datos.gestion} Periodo ${datos.periodo}.`,
+        );
+      }
+    }
+  }
+
   async crear(crearPagoDto: CrearPagoDto): Promise<Pago> {
+    const { gestion, periodo } = await this.validarGestionPeriodoAbierto(
+      crearPagoDto.gestion,
+      crearPagoDto.periodo,
+    );
+    crearPagoDto.gestion = gestion;
+    crearPagoDto.periodo = periodo;
+
+    await this.validarPagoDuplicado(crearPagoDto);
+
     const pago = this.repositorioPago.create({
       ...crearPagoDto,
       fechaPago: new Date(crearPagoDto.fechaPago),
@@ -88,13 +217,37 @@ export class ServicioPagos {
 
   async actualizar(id: number, actualizarPagoDto: ActualizarPagoDto): Promise<Pago> {
     const pago = await this.obtenerUno(id);
+
+    if (actualizarPagoDto.gestion !== undefined || actualizarPagoDto.periodo !== undefined) {
+      const { gestion, periodo } = await this.validarGestionPeriodoAbierto(
+        actualizarPagoDto.gestion ?? pago.gestion,
+        actualizarPagoDto.periodo ?? pago.periodo ?? undefined,
+      );
+      actualizarPagoDto.gestion = gestion;
+      actualizarPagoDto.periodo = periodo;
+    }
+
+    const cambiaPago =
+      actualizarPagoDto.estudianteId !== undefined ||
+      actualizarPagoDto.conceptoId !== undefined ||
+      actualizarPagoDto.gestion !== undefined ||
+      actualizarPagoDto.periodo !== undefined ||
+      actualizarPagoDto.estado !== undefined;
+    if (cambiaPago) {
+      await this.validarPagoDuplicado(
+        {
+          estudianteId: actualizarPagoDto.estudianteId ?? pago.estudianteId,
+          conceptoId: actualizarPagoDto.conceptoId ?? pago.conceptoId,
+          gestion: actualizarPagoDto.gestion ?? pago.gestion,
+          periodo: actualizarPagoDto.periodo ?? pago.periodo ?? undefined,
+          estado: actualizarPagoDto.estado ?? pago.estado,
+        },
+        pago.id,
+      );
+    }
+
     Object.assign(pago, actualizarPagoDto);
     return this.repositorioPago.save(pago as any);
-  }
-
-  async eliminar(id: number): Promise<void> {
-    const pago = await this.obtenerUno(id);
-    await this.repositorioPago.remove(pago);
   }
 
   async buscarPorEstudiante(estudianteId: number, gestion?: string): Promise<Pago[]> {

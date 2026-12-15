@@ -36,10 +36,18 @@ export class ControladorEstudiante {
     return this.servicio.obtenerMalla(peticion.user.id);
   }
 
-  /** Materias que el estudiante autenticado está cursando. */
+  /** Materias que el estudiante autenticado está cursando (o finalizadas si se pide). */
   @Get('materias')
-  listarMisMaterias(@Request() peticion, @Query('gestion') gestion?: string) {
-    return this.servicio.listarMisMaterias(peticion.user.id, gestion);
+  listarMisMaterias(
+    @Request() peticion,
+    @Query('gestion') gestion?: string,
+    @Query('incluirFinalizadas') incluirFinalizadas?: string,
+  ) {
+    return this.servicio.listarMisMaterias(
+      peticion.user.id,
+      gestion,
+      incluirFinalizadas === 'true',
+    );
   }
 
   /** Detalle de una materia propia junto con su calificación. */

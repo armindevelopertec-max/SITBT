@@ -8,6 +8,7 @@ import { InscripcionMateria } from '../../entidades/inscripcion-materia.entidad'
 import { LibroCalificaciones } from '../../entidades/libro-calificaciones.entidad';
 import { MateriaPlan } from '../../entidades/materia-plan.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
 import { ControladorEstudiante } from './estudiante.controlador';
 import { ServicioEstudiante } from './estudiante.servicio';
 
@@ -22,6 +23,7 @@ import { ServicioEstudiante } from './estudiante.servicio';
       AsignacionDocente,
       LibroCalificaciones,
       ConvalidacionEstudiante,
+      Periodo,
     ]),
   ],
   controllers: [ControladorEstudiante],

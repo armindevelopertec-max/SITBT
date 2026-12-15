@@ -475,7 +475,7 @@ export class ServicioPreinscripcion {
           estudianteId,
           conceptoId: concepto.id,
           gestion,
-          periodo: tipo === TipoConceptoPago.SEMESTRAL ? periodo : undefined,
+          periodo,
           monto,
           fechaPago: new Date(),
           metodoPago: 'efectivo' as any,
@@ -1252,17 +1252,21 @@ export class ServicioPreinscripcion {
         clavesExistentes.add(clave);
 
         // Se delega la creación al servicio de grupos para que el código y las
-        // validaciones sean los mismos que en la generación manual.
+        // validaciones sean los mismos que en la generación manual, pero en
+        // período abierto (la preinscripción inscribe en el período abierto).
         try {
-          await this.servicioGrupos.crear({
-            carreraId,
-            planEstudioId: planId,
-            semestre,
-            turnoId: turno.id,
-            paralelo: 'A',
-            periodoId: periodo.id,
-            capacidad: 30,
-          } as any);
+          await this.servicioGrupos.crear(
+            {
+              carreraId,
+              planEstudioId: planId,
+              semestre,
+              turnoId: turno.id,
+              paralelo: 'A',
+              periodoId: periodo.id,
+              capacidad: 30,
+            } as any,
+            { permitirPeriodoAbierto: true },
+          );
         } catch (error) {
           console.warn(
             `  ! No se pudo crear el grupo del semestre ${semestre}, turno ${turno.codigo}:`,

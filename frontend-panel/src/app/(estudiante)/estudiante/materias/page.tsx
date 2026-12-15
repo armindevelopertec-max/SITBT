@@ -28,7 +28,7 @@ export default function PaginaMisMateriasEstudiante() {
     let activo = true;
 
     api
-      .get('/estudiante/materias')
+      .get('/estudiante/materias', { params: { incluirFinalizadas: true } })
       .then((respuesta) => {
         if (activo) setMaterias(respuesta.data || []);
       })
@@ -46,19 +46,45 @@ export default function PaginaMisMateriasEstudiante() {
 
   const filtradas = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
-    if (!texto) return materias;
-    return materias.filter((materia) => {
-      const valores = [
-        materia.materia?.nombre,
-        materia.materia?.codigo,
-        materia.grupo?.codigo,
-        materia.grupo?.carrera?.nombre,
-        materia.grupo?.turno?.nombre,
-        materia.docente?.nombre,
-      ];
-      return valores.some((valor) =>
-        (valor || '').toLowerCase().includes(texto),
-      );
+    const lista = texto
+      ? materias.filter((materia) => {
+          const valores = [
+            materia.materia?.nombre,
+            materia.materia?.codigo,
+            materia.grupo?.codigo,
+            materia.grupo?.carrera?.nombre,
+            materia.grupo?.turno?.nombre,
+            materia.docente?.nombre,
+          ];
+          return valores.some((valor) =>
+            (valor || '').toLowerCase().includes(texto),
+          );
+        })
+      : [...materias];
+
+    // Período más reciente primero (de abajo hacia arriba).
+    const pesoPeriodo = (numero?: string | number | null) => {
+      const texto = String(numero ?? '').trim().toUpperCase();
+      return texto === 'II' || texto === '2'
+        ? 2
+        : texto === 'I' || texto === '1'
+          ? 1
+          : 0;
+    };
+    return lista.sort((a, b) => {
+      const gestionA = Number(a.grupo?.periodo?.gestion ?? a.gestion ?? 0);
+      const gestionB = Number(b.grupo?.periodo?.gestion ?? b.gestion ?? 0);
+      if (gestionB !== gestionA) return gestionB - gestionA;
+
+      const periodoA = pesoPeriodo(a.grupo?.periodo?.numero);
+      const periodoB = pesoPeriodo(b.grupo?.periodo?.numero);
+      if (periodoB !== periodoA) return periodoB - periodoA;
+
+      const semestreA = a.grupo?.semestre ?? 0;
+      const semestreB = b.grupo?.semestre ?? 0;
+      if (semestreB !== semestreA) return semestreB - semestreA;
+
+      return (a.materia?.nombre || '').localeCompare(b.materia?.nombre || '');
     });
   }, [busqueda, materias]);
 
@@ -69,7 +95,8 @@ export default function PaginaMisMateriasEstudiante() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">Mis Materias</h1>
         <p className="text-muted-foreground mt-1">
-          Materias en las que estás inscrito. Ingresa para consultar tus notas.
+          Materias en las que estás inscrito, incluidas las ya aprobadas o
+          reprobadas. Ingresa para consultar tus notas.
         </p>
       </div>
 
@@ -101,6 +128,12 @@ export default function PaginaMisMateriasEstudiante() {
             </p>
           ) : (
             <div className="overflow-x-auto">
+              {filtradas.some((materia) => materia.libroEstado === 'cerrado') && (
+                <p className="flex items-center gap-2 px-4 pt-3 text-xs text-muted-foreground">
+                  <span className="inline-block h-3 w-3 rounded-sm border border-border bg-muted/60 dark:bg-muted/30" />
+                  Fondo gris: libro de calificaciones cerrado
+                </p>
+              )}
               <Tabla>
                 <EncabezadoTabla>
                   <FilaTabla>
@@ -109,6 +142,7 @@ export default function PaginaMisMateriasEstudiante() {
                     <CeldaEncabezado>Docente</CeldaEncabezado>
                     <CeldaEncabezado>Turno</CeldaEncabezado>
                     <CeldaEncabezado>Periodo</CeldaEncabezado>
+                    <CeldaEncabezado>Estado</CeldaEncabezado>
                     <CeldaEncabezado>Definitiva</CeldaEncabezado>
                     <CeldaEncabezado className="text-right">
                       Acciones
@@ -117,7 +151,19 @@ export default function PaginaMisMateriasEstudiante() {
                 </EncabezadoTabla>
                 <CuerpoTabla>
                   {filtradas.map((materia) => (
-                    <FilaTabla key={materia.inscripcionMateriaId}>
+                    <FilaTabla
+                      key={materia.inscripcionMateriaId}
+                      className={
+                        materia.libroEstado === 'cerrado'
+                          ? 'bg-muted/40 dark:bg-muted/25'
+                          : undefined
+                      }
+                      title={
+                        materia.libroEstado === 'cerrado'
+                          ? 'Libro de calificaciones cerrado'
+                          : undefined
+                      }
+                    >
                       <CeldaTabla>
                         <div className="text-sm font-medium text-foreground">
                           {materia.materia?.nombre}
@@ -143,6 +189,19 @@ export default function PaginaMisMateriasEstudiante() {
                         {materia.grupo?.periodo
                           ? `${materia.grupo.periodo.gestion ?? ''} · Periodo ${materia.grupo.periodo.numero}`
                           : materia.gestion}
+                      </CeldaTabla>
+                      <CeldaTabla>
+                        <Insignia
+                          variante={
+                            materia.estadoInscripcion === 'aprobado'
+                              ? 'exito'
+                              : materia.estadoInscripcion === 'reprobado'
+                                ? 'error'
+                                : 'primario'
+                          }
+                        >
+                          {materia.estadoInscripcion}
+                        </Insignia>
                       </CeldaTabla>
                       <CeldaTabla>
                         <Insignia

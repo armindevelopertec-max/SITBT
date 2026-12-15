@@ -13,6 +13,8 @@ import { LibroCalificaciones } from '../../entidades/libro-calificaciones.entida
 import { MateriaPlan } from '../../entidades/materia-plan.entidad';
 import { Personal } from '../../entidades/personal.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
+import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 
 /**
  * Servicio de la interfaz del estudiante.
@@ -40,6 +42,8 @@ export class ServicioEstudiante {
     private repositorioLibro: Repository<LibroCalificaciones>,
     @InjectRepository(ConvalidacionEstudiante)
     private repositorioConvalidacion: Repository<ConvalidacionEstudiante>,
+    @InjectRepository(Periodo)
+    private repositorioPeriodo: Repository<Periodo>,
   ) {}
 
   /**
@@ -68,14 +72,28 @@ export class ServicioEstudiante {
     return estudiante;
   }
 
-  /** Materias que el estudiante autenticado está cursando. */
-  async listarMisMaterias(usuarioId: number, gestion?: string): Promise<any[]> {
+  /**
+   * Materias del estudiante autenticado. Por defecto solo las que está
+   * cursando (lo usa el resumen); con `incluirFinalizadas` también las
+   * aprobadas/reprobadas (las listas de "Mis Materias").
+   */
+  async listarMisMaterias(
+    usuarioId: number,
+    gestion?: string,
+    incluirFinalizadas = false,
+  ): Promise<any[]> {
     const estudiante = await this.obtenerEstudianteDelUsuario(usuarioId);
 
     const inscripciones = await this.repositorioInscripcion.find({
       where: {
         estudianteId: estudiante.id,
-        estado: EstadoInscripcionMateria.CURSANDO,
+        estado: incluirFinalizadas
+          ? In([
+              EstadoInscripcionMateria.CURSANDO,
+              EstadoInscripcionMateria.APROBADO,
+              EstadoInscripcionMateria.REPROBADO,
+            ])
+          : EstadoInscripcionMateria.CURSANDO,
       },
       relations: [
         'materiaImpartida',
@@ -136,6 +154,15 @@ export class ServicioEstudiante {
       }
     }
 
+    const libros = idsMateriaImpartida.length
+      ? await this.repositorioLibro.find({
+          where: { materiaImpartidaId: In(idsMateriaImpartida) },
+        })
+      : [];
+    const libroPorMateria = new Map(
+      libros.map((libro) => [libro.materiaImpartidaId, libro.estado]),
+    );
+
     return filtradas.map((inscripcion) => {
       const materiaImpartida = inscripcion.materiaImpartida;
       const docente = materiaImpartida
@@ -146,6 +173,9 @@ export class ServicioEstudiante {
         inscripcionMateriaId: inscripcion.id,
         materiaImpartidaId: materiaImpartida?.id ?? null,
         estadoInscripcion: inscripcion.estado,
+        libroEstado: materiaImpartida
+          ? (libroPorMateria.get(materiaImpartida.id) ?? null)
+          : null,
         gestion: materiaImpartida?.gestion ?? null,
         materia: materiaImpartida?.materia
           ? {
@@ -253,7 +283,11 @@ export class ServicioEstudiante {
 
     const inscripciones = await this.repositorioInscripcion.find({
       where: { estudianteId: estudiante.id },
-      relations: ['materiaImpartida'],
+      relations: [
+        'materiaImpartida',
+        'materiaImpartida.grupo',
+        'materiaImpartida.grupo.periodo',
+      ],
     });
 
     const inscripcionesPorPlan = new Map<number, InscripcionMateria[]>();
@@ -323,6 +357,8 @@ export class ServicioEstudiante {
           : this.estadoMalla(inscripcionesUnicas),
         notaFinal: calificacion?.notaDefinitiva ?? null,
         gestion: referencia?.materiaImpartida?.gestion ?? null,
+        periodo:
+          referencia?.materiaImpartida?.grupo?.periodo?.numero ?? null,
         convalidada: Boolean(convalidacion),
         resolucionConvalidacion: convalidacion
           ? {
@@ -481,9 +517,28 @@ export class ServicioEstudiante {
     promedioGeneral: number | null;
   }> {
     const estudiante = await this.obtenerEstudianteDelUsuario(usuarioId);
-    const materias = await this.listarMisMaterias(usuarioId);
+    // El panel muestra solo el período/gestión abierto actual.
+    const periodoActual = await this.repositorioPeriodo.findOne({
+      where: { estado: EstadoPeriodo.ABIERTO },
+      relations: ['gestion'],
+    });
+    const todas = await this.listarMisMaterias(usuarioId, undefined, true);
+    const actuales =
+      periodoActual?.gestion?.anio && periodoActual.numero
+        ? todas.filter(
+            (materia) =>
+              String(materia.gestion) === String(periodoActual.gestion.anio) &&
+              String(materia.grupo?.periodo?.numero ?? '') ===
+                String(periodoActual.numero),
+          )
+        : [];
+    // "En curso" = del período actual con el libro aún abierto, aunque la
+    // inscripción ya figure aprobada/reprobada por su nota definitiva.
+    const materias = actuales.filter(
+      (materia) => materia.libroEstado !== 'cerrado',
+    );
 
-    const conNotas = materias.filter((materia) => {
+    const conNotas = actuales.filter((materia) => {
       const calificacion = materia.calificacion;
       return (
         calificacion &&
@@ -493,7 +548,7 @@ export class ServicioEstudiante {
       );
     });
 
-    const definitivas = materias
+    const definitivas = actuales
       .map((materia) => materia.calificacion?.notaDefinitiva)
       .filter((nota): nota is number => typeof nota === 'number');
 
