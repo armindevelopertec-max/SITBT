@@ -318,8 +318,11 @@ export class ServicioMateriasImpartidas {
 
     const [filas, total] = await consulta
       .orderBy('gestion.anio', 'DESC')
+      .addOrderBy('periodo.numero', 'DESC')
       .addOrderBy('grupo.semestre', 'ASC')
       .addOrderBy('materia.codigo', 'ASC')
+      .addOrderBy('grupo.turnoId', 'ASC')
+      .addOrderBy('grupo.paralelo', 'ASC')
       .skip((pagina - 1) * limite)
       .take(limite)
       .getManyAndCount();

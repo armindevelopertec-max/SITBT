@@ -195,8 +195,13 @@ export class ServicioPagos {
       consulta.andWhere('pago.conceptoId = :conceptoId', { conceptoId });
     }
 
+    // Gestión/período descendente (II > I léxicamente); dentro de cada
+    // período, fecha más reciente primero.
     const [datos, total] = await consulta
-      .orderBy('pago.fechaPago', 'DESC')
+      .orderBy('pago.gestion', 'DESC')
+      .addOrderBy('pago.periodo', 'DESC')
+      .addOrderBy('pago.fechaPago', 'DESC')
+      .addOrderBy('pago.id', 'DESC')
       .skip((pagina - 1) * limite)
       .take(limite)
       .getManyAndCount();

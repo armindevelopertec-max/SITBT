@@ -219,8 +219,20 @@ export default function PaginaGrupos() {
                         <CeldaTabla>{grupo.inscritos ?? 0}</CeldaTabla>
                         <CeldaTabla>{grupo.cuposDisponibles ?? grupo.capacidad}</CeldaTabla>
                         <CeldaTabla>
-                          <Insignia variante={grupo.estado === 'activo' ? 'exito' : 'secundario'}>
-                            {grupo.estado === 'activo' ? 'Activo' : 'Cerrado'}
+                          <Insignia
+                            variante={
+                              grupo.periodo?.estado === 'cerrado' ||
+                              grupo.periodo?.estado === 'archivado' ||
+                              grupo.estado !== 'activo'
+                                ? 'secundario'
+                                : 'exito'
+                            }
+                          >
+                            {grupo.periodo?.estado === 'archivado'
+                              ? 'Archivado'
+                              : grupo.periodo?.estado === 'cerrado' || grupo.estado !== 'activo'
+                                ? 'Cerrado'
+                                : 'Activo'}
                           </Insignia>
                         </CeldaTabla>
                         <CeldaTabla>
@@ -236,13 +248,26 @@ export default function PaginaGrupos() {
                             <Boton
                               variante="fantasma"
                               tamano="icono"
-                              title={grupo.estado === 'activo' ? 'Cerrar grupo' : 'Reactivar grupo'}
+                              title={
+                                grupo.periodo?.estado === 'cerrado' ||
+                                grupo.periodo?.estado === 'archivado'
+                                  ? 'Período cerrado'
+                                  : grupo.estado === 'activo'
+                                    ? 'Cerrar grupo'
+                                    : 'Reactivar grupo'
+                              }
+                              disabled={
+                                grupo.periodo?.estado === 'cerrado' ||
+                                grupo.periodo?.estado === 'archivado'
+                              }
                               onClick={() => setGrupoCambiandoEstado(grupo)}
                             >
-                              {grupo.estado === 'activo' ? (
-                                <Lock className="w-4 h-4" />
-                              ) : (
+                              {grupo.periodo?.estado === 'cerrado' ||
+                              grupo.periodo?.estado === 'archivado' ||
+                              grupo.estado !== 'activo' ? (
                                 <Unlock className="w-4 h-4" />
+                              ) : (
+                                <Lock className="w-4 h-4" />
                               )}
                             </Boton>
                             <Boton

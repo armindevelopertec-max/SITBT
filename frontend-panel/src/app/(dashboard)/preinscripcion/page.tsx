@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
@@ -172,6 +172,7 @@ export default function PaginaPreinscripcion() {
   const [totalPaginasInscritos, setTotalPaginasInscritos] = useState(1);
   const [totalInscritos, setTotalInscritos] = useState(0);
   const [cargandoInscritos, setCargandoInscritos] = useState(false);
+  const solicitudInscritosRef = useRef(0);
   const LIMITE_INSCRITOS = 10;
   const [materias, setMaterias] = useState<MateriaAInscribir[]>([]);
   const [materiasSeleccionadas, setMateriasSeleccionadas] = useState<MateriaAInscribir[]>([]);
@@ -179,6 +180,8 @@ export default function PaginaPreinscripcion() {
   const [grupoPorSemestre, setGrupoPorSemestre] = useState<Record<number, number>>({});
   const [periodoActual, setPeriodoActual] = useState<string>('I');
   const [gestionActual, setGestionActual] = useState<string>(new Date().getFullYear().toString());
+  const [gestionCargada, setGestionCargada] = useState(false);
+  const preseleccionRef = useRef(false);
   const [resultadoInscripcion, setResultadoInscripcion] = useState<any>(null);
 
   useEffect(() => {
@@ -197,12 +200,17 @@ export default function PaginaPreinscripcion() {
       }
     } catch (error) {
       console.error('Error al obtener la gestión:', error);
+    } finally {
+      setGestionCargada(true);
     }
   };
 
   const cargarInscritos = useCallback(
     async (pagina: number) => {
       if (!gestionActual) return;
+      // Ignora respuestas viejas: la carga inicial usa el año calendario y
+      // puede llegar después que la de la gestión actual, tapando la lista.
+      const solicitud = ++solicitudInscritosRef.current;
       setCargandoInscritos(true);
       try {
         const respuesta = await api.get('/preinscripcion/inscritos', {
@@ -212,21 +220,28 @@ export default function PaginaPreinscripcion() {
             limite: LIMITE_INSCRITOS,
           },
         });
+        if (solicitudInscritosRef.current !== solicitud) return;
         setInscritos(respuesta.data?.datos ?? []);
         setTotalInscritos(respuesta.data?.total ?? 0);
         setTotalPaginasInscritos(respuesta.data?.totalPaginas ?? 1);
       } catch (e) {
-        console.error('Error al cargar los estudiantes inscritos:', e);
+        if (solicitudInscritosRef.current === solicitud) {
+          console.error('Error al cargar los estudiantes inscritos:', e);
+        }
       } finally {
-        setCargandoInscritos(false);
+        if (solicitudInscritosRef.current === solicitud) {
+          setCargandoInscritos(false);
+        }
       }
     },
     [gestionActual],
   );
 
+  // Se recarga cada vez que se vuelve al paso de búsqueda (p. ej. después de
+  // completar una inscripción), para no mostrar la lista desactualizada.
   useEffect(() => {
-    void cargarInscritos(1);
-  }, [cargarInscritos]);
+    if (paso === 'search') void cargarInscritos(1);
+  }, [cargarInscritos, paso]);
 
   const buscarEstudiantes = async (consulta?: string) => {
     const texto = (consulta ?? consultaBusqueda).trim();
@@ -317,6 +332,26 @@ export default function PaginaPreinscripcion() {
     setPaso('payments');
     await verificarPagos(estudiante);
   };
+
+  // Llegada desde Pagos: ?estudianteId=... preselecciona al estudiante y
+  // continúa el flujo (pagos → materias → grupos) en el período abierto.
+  useEffect(() => {
+    if (!gestionCargada || preseleccionRef.current) return;
+    const parametros = new URLSearchParams(window.location.search);
+    const estudianteId = Number(parametros.get('estudianteId'));
+    if (!estudianteId) return;
+
+    preseleccionRef.current = true;
+    void (async () => {
+      try {
+        const respuesta = await api.get(`/estudiantes/${estudianteId}`);
+        await seleccionarEstudiante(respuesta.data);
+      } catch (e) {
+        setError(mensajeDeError(e, 'No se pudo cargar el estudiante del pago'));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gestionCargada]);
 
   const verificarPagos = async (estudiante: Estudiante) => {
     setCargando(true);
@@ -880,7 +915,7 @@ export default function PaginaPreinscripcion() {
                   </span>
                   <span className="h-px flex-1 bg-muted" />
                 </div>
-                <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-border">
+                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                   {disponibles
                     .filter((materia) => materia.semestre === semestre)
                     .map((materia) => {
@@ -894,7 +929,7 @@ export default function PaginaPreinscripcion() {
                           onClick={() => alternarMateria(materia)}
                           className={cn(
                             'flex w-full items-center gap-4 p-4 text-left transition-colors',
-                            seleccionada ? 'bg-primary-50 dark:bg-primary-900/30/60' : 'bg-card hover:bg-muted/40',
+                            seleccionada ? 'bg-primary-50 dark:bg-primary-900/30' : 'bg-card hover:bg-muted/40',
                           )}
                         >
                           <span
@@ -914,7 +949,7 @@ export default function PaginaPreinscripcion() {
                             </span>
                             <span className="mt-0.5 block text-sm text-muted-foreground">{materia.materiaCodigo}</span>
                             {materia.esReprobada && materia.notaAnteriorReprobada != null && (
-                              <span className="text-xs text-red-500">
+                              <span className="text-xs text-red-600 dark:text-red-400">
                                 Nota anterior: {materia.notaAnteriorReprobada}
                               </span>
                             )}
@@ -1355,8 +1390,8 @@ function Aviso({
   children: React.ReactNode;
 }) {
   const tonos = {
-    info: 'border-blue-200 bg-blue-50 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300',
-    advertencia: 'border-amber-200 bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300',
+    info: 'border-blue-200 bg-blue-50 dark:border-blue-900/60 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300',
+    advertencia: 'border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300',
   };
   return (
     <div className={cn('flex items-start gap-3 rounded-xl border p-3.5 text-sm', tonos[tono])}>

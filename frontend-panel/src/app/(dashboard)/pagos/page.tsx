@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
 import { Boton } from '@/componentes/iu/boton';
@@ -17,6 +18,7 @@ import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
 import { cn, formatearFecha, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
 import {
+  ArrowRight,
   Ban,
   Search,
   Plus,
@@ -145,6 +147,7 @@ export default function PaginaPagos() {
   const [busquedaEstudiante, setBusquedaEstudiante] = useState('');
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([]);
   const [buscandoEstudiante, setBuscandoEstudiante] = useState(false);
+  const solicitudBusquedaRef = useRef(0);
   const [estudianteSeleccionado, setEstudianteSeleccionado] = useState<Estudiante | null>(null);
 
   useEffect(() => {
@@ -196,16 +199,24 @@ export default function PaginaPagos() {
   const buscarEstudiantes = async (consulta?: string) => {
     const texto = (consulta ?? busquedaEstudiante).trim();
     if (!texto) return;
+    // Solo la última búsqueda manda: una respuesta vieja (consulta más
+    // amplia, más lenta) no debe tapar el resultado actual.
+    const solicitud = ++solicitudBusquedaRef.current;
     setBuscandoEstudiante(true);
     try {
       const respuesta = await api.get('/estudiantes', {
         params: { buscar: texto, limite: 10 },
       });
+      if (solicitudBusquedaRef.current !== solicitud) return;
       setEstudiantes(respuesta.data.datos || []);
     } catch (error) {
-      console.error('Error al buscar estudiantes:', error);
+      if (solicitudBusquedaRef.current === solicitud) {
+        console.error('Error al buscar estudiantes:', error);
+      }
     } finally {
-      setBuscandoEstudiante(false);
+      if (solicitudBusquedaRef.current === solicitud) {
+        setBuscandoEstudiante(false);
+      }
     }
   };
 
@@ -336,6 +347,14 @@ export default function PaginaPagos() {
   });
 
   const hayFiltros = !!(terminoBusqueda || filtroGestion || filtroPeriodo || filtroEstado);
+
+  const gestionAbierta = gestiones.find((g) => periodoAbiertoDe(g));
+  const periodoAbiertoNumero = periodoAbiertoDe(gestionAbierta)?.numero;
+  const esPagoSemestralPeriodoActual = (pago: Pago) =>
+    pago.concepto?.tipo === 'semestral' &&
+    !!gestionAbierta &&
+    pago.gestion === gestionAbierta.anio &&
+    pago.periodo === periodoAbiertoNumero;
 
   const gestionFormulario = gestiones.find((g) => g.anio === datosFormulario.gestion);
   const opcionesPeriodoFormulario = (
@@ -504,18 +523,34 @@ export default function PaginaPagos() {
                         </Insignia>
                       </CeldaTabla>
                       <CeldaTabla className="text-right">
-                        {pago.estado === 'pagado' ? (
-                          <Boton
-                            variante="fantasma"
-                            tamano="icono"
-                            title="Anular pago (no elimina el registro)"
-                            onClick={() => setPagoAnulando(pago)}
-                          >
-                            <Ban className="h-4 w-4 text-red-500" />
-                          </Boton>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
+                        <div className="flex items-center justify-end gap-1">
+                          {esPagoSemestralPeriodoActual(pago) &&
+                            (pago.estado === 'pagado' || pago.estado === 'pendiente') && (
+                              <Link
+                                href={`/preinscripcion?estudianteId=${pago.estudianteId}&gestion=${pago.gestion}&periodo=${pago.periodo}`}
+                              >
+                                <Boton
+                                  variante="fantasma"
+                                  tamano="icono"
+                                  title="Continuar preinscripción"
+                                >
+                                  <ArrowRight className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                </Boton>
+                              </Link>
+                            )}
+                          {pago.estado === 'pagado' ? (
+                            <Boton
+                              variante="fantasma"
+                              tamano="icono"
+                              title="Anular pago (no elimina el registro)"
+                              onClick={() => setPagoAnulando(pago)}
+                            >
+                              <Ban className="h-4 w-4 text-red-500" />
+                            </Boton>
+                          ) : !esPagoSemestralPeriodoActual(pago) ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : null}
+                        </div>
                       </CeldaTabla>
                     </FilaTabla>
                   );
@@ -570,6 +605,7 @@ export default function PaginaPagos() {
                       if (valor.trim().length >= 2) {
                         void buscarEstudiantes(valor);
                       } else {
+                        solicitudBusquedaRef.current++;
                         setEstudiantes([]);
                       }
                     }}
@@ -602,6 +638,13 @@ export default function PaginaPagos() {
                     ))}
                   </div>
                 )}
+                {busquedaEstudiante.trim().length >= 2 &&
+                  !buscandoEstudiante &&
+                  estudiantes.length === 0 && (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Sin resultados para “{busquedaEstudiante.trim()}”
+                    </p>
+                  )}
               </div>
             )}
           </div>

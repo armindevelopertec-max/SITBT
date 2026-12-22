@@ -580,10 +580,13 @@ export class ServicioGrupos {
       );
     }
 
+    // Gestión/período más reciente primero; dentro, semestre y carrera.
     const [datos, total] = await consulta
-      .orderBy('grupo.gestion', 'DESC')
-      .addOrderBy('grupo.periodoId', 'ASC')
+      .orderBy('periodo_gestion.anio', 'DESC')
+      .addOrderBy('periodo.numero', 'DESC')
       .addOrderBy('grupo.semestre', 'ASC')
+      .addOrderBy('carrera.nombre', 'ASC')
+      .addOrderBy('grupo.turnoId', 'ASC')
       .addOrderBy('grupo.paralelo', 'ASC')
       .skip((pagina - 1) * limite)
       .take(limite)

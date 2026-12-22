@@ -61,6 +61,7 @@ interface Periodo {
   gestionId: number;
   numero: string;
   nombre?: string | null;
+  estado?: string;
   gestion?: { id: number; anio: string } | null;
 }
 
@@ -557,8 +558,20 @@ export default function PaginaDetalleGrupo() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold text-foreground">{grupo.codigo}</h1>
-          <Insignia variante={grupo.estado === 'activo' ? 'exito' : 'secundario'}>
-            {grupo.estado === 'activo' ? 'Activo' : 'Cerrado'}
+          <Insignia
+            variante={
+              grupo.periodo?.estado === 'cerrado' ||
+              grupo.periodo?.estado === 'archivado' ||
+              grupo.estado !== 'activo'
+                ? 'secundario'
+                : 'exito'
+            }
+          >
+            {grupo.periodo?.estado === 'archivado'
+              ? 'Archivado'
+              : grupo.periodo?.estado === 'cerrado' || grupo.estado !== 'activo'
+                ? 'Cerrado'
+                : 'Activo'}
           </Insignia>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -568,6 +581,16 @@ export default function PaginaDetalleGrupo() {
           </Boton>
           <Boton
             variante={grupo.estado === 'activo' ? 'destructivo' : 'primario'}
+            disabled={
+              grupo.periodo?.estado === 'cerrado' ||
+              grupo.periodo?.estado === 'archivado'
+            }
+            title={
+              grupo.periodo?.estado === 'cerrado' ||
+              grupo.periodo?.estado === 'archivado'
+                ? 'Período cerrado'
+                : undefined
+            }
             onClick={() => setModalEstadoAbierto(true)}
           >
             {grupo.estado === 'activo' ? (

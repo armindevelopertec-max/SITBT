@@ -170,14 +170,19 @@ export class ServicioEstudiantes {
     }
 
     if (buscar && buscar.trim()) {
-      consulta.andWhere(
-        '(LOWER(estudiante.codigoInscripcion) LIKE :buscar' +
-          ' OR LOWER(persona.ci) LIKE :buscar' +
-          ' OR LOWER(persona.nombres) LIKE :buscar' +
-          ' OR LOWER(persona.apellidoPaterno) LIKE :buscar' +
-          ' OR LOWER(persona.apellidoMaterno) LIKE :buscar)',
-        { buscar: `%${buscar.trim().toLowerCase()}%` },
-      );
+      // Cada palabra debe coincidir en algún campo (nombre completo, etc.).
+      const terminos = buscar.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      terminos.forEach((termino, indice) => {
+        const parametro = `buscar${indice}`;
+        consulta.andWhere(
+          `(LOWER(estudiante.codigoInscripcion) LIKE :${parametro}` +
+            ` OR LOWER(persona.ci) LIKE :${parametro}` +
+            ` OR LOWER(persona.nombres) LIKE :${parametro}` +
+            ` OR LOWER(persona.apellidoPaterno) LIKE :${parametro}` +
+            ` OR LOWER(persona.apellidoMaterno) LIKE :${parametro})`,
+          { [parametro]: `%${termino}%` },
+        );
+      });
     }
 
     const [datos, total] = await consulta

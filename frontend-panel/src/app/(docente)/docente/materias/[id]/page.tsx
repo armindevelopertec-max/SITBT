@@ -517,20 +517,21 @@ export default function PaginaMateriaDocente() {
                           <CeldaTabla>
                             <Insignia
                               variante={
-                                fila.estadoInscripcion === 'retirado'
-                                  ? 'error'
-                                  : fila.calificacion?.estadoDefinitivo ===
-                                      'aprobado'
-                                    ? 'exito'
+                                fila.estadoInscripcion === 'aprobado'
+                                  ? 'exito'
+                                  : fila.estadoInscripcion === 'reprobado' ||
+                                      fila.estadoInscripcion === 'retirado'
+                                    ? 'error'
                                     : 'contorno'
                               }
                             >
-                              {fila.estadoInscripcion === 'retirado'
-                                ? 'Retirado'
-                                : fila.calificacion?.estadoDefinitivo ===
-                                    'aprobado'
-                                  ? 'Aprobado'
-                                  : 'Cursando'}
+                              {fila.estadoInscripcion === 'aprobado'
+                                ? 'Aprobado'
+                                : fila.estadoInscripcion === 'reprobado'
+                                  ? 'Reprobado'
+                                  : fila.estadoInscripcion === 'retirado'
+                                    ? 'Retirado'
+                                    : 'Cursando'}
                             </Insignia>
                           </CeldaTabla>
                         </FilaTabla>

@@ -337,7 +337,10 @@ export class ServicioPreinscripcion {
       };
     }
 
-    const semestreAInscribir = materiasReprobadas.length > 0 ? semestreActual - 1 : semestreActual;
+    // Con reprobadas (< 3) se ofrecen además las materias del siguiente
+    // semestre cuyos prerrequisitos estén aprobados; las que dependen de una
+    // reprobada quedan bloqueadas y el estudiante repite en paralelo.
+    const semestreAInscribir = semestreActual;
 
     const materiasSemestre = materiasPlan.filter(materiaPlan => materiaPlan.semestre === semestreAInscribir);
 
@@ -378,6 +381,12 @@ export class ServicioPreinscripcion {
           });
           prerrequisitoBloqueado = true;
           nombrePrerrequisito = prerrequisito?.nombre || 'Prerrequisito';
+
+          materiasBloqueadas.push({
+            materiaId: materia.materiaId,
+            materiaNombre: materia.materia?.nombre || '',
+            razon: `Prerrequisito no aprobado: ${prerrequisito?.nombre}`,
+          });
         }
       }
 
@@ -411,6 +420,13 @@ export class ServicioPreinscripcion {
 
     materias.sort((materiaA, materiaB) => materiaA.semestre - materiaB.semestre);
 
+    const disponiblesDelSemestre = materias.filter(
+      (materia) => !materia.esReprobada && !materia.prerrequisitoBloqueado,
+    ).length;
+    const seleccionables = materias.filter(
+      (materia) => !materia.prerrequisitoBloqueado,
+    ).length;
+
     return {
       puedeInscribir: true,
       semestreActual: semestreAInscribir,
@@ -419,7 +435,7 @@ export class ServicioPreinscripcion {
       materiasBloqueadas,
       totalReprobadas,
       mensaje: materiasReprobadas.length > 0
-        ? `Tienes ${totalReprobadas} materias reprobadas. Cursarás ${materias.length} materias (${materiasSemestre.length - materiasBloqueadas.length} del semestre + ${materiasReprobadas.length} reprobadas en paralelo).`
+        ? `Tienes ${totalReprobadas} materias reprobadas. Cursarás ${seleccionables} materias (${disponiblesDelSemestre} del semestre ${semestreAInscribir} + ${materiasReprobadas.length} reprobadas en paralelo).`
         : 'Cursarás las materias correspondientes al semestre actual.',
     };
   }
@@ -569,7 +585,8 @@ export class ServicioPreinscripcion {
     }
 
     // Un estudiante no puede llevar dos grupos del mismo turno en el mismo
-    // semestre por más Assignment de asignaciones.
+    // semestre dentro del mismo período (gestión + período): estar en un
+    // grupo del período anterior no choca con el grupo del período actual.
     for (const asignacion of asignaciones) {
       const grupo = grupos.get(asignacion.grupoId)!;
       const yaEnEseTurno = await this.repositorioGrupoEstudiante.find({
@@ -584,6 +601,7 @@ export class ServicioPreinscripcion {
           otroGrupo.turnoId === grupo.turnoId &&
           otroGrupo.semestre === grupo.semestre &&
           otroGrupo.gestion === dto.gestion &&
+          otroGrupo.periodoId === periodo.id &&
           otroGrupo.id !== grupo.id
         );
       });
@@ -649,14 +667,22 @@ export class ServicioPreinscripcion {
     let asignadosGrupo = 0;
 
     await this.fuenteDatos.transaction(async (gestor) => {
-      // Materias ya inscritas en la gestión (en cualquier grupo): una misma
-      // materia no puede cursarse dos veces en la misma gestión, aunque se
-      // elijan grupos de turnos distintos.
+      // Materias ya inscritas en este período (en cualquier grupo): una
+      // materia no puede cursarse dos veces en el mismo período, aunque se
+      // elijan grupos de turnos distintos. Repetir en el siguiente período
+      // una materia reprobada sí está permitido.
       const inscripcionesPrevias = await gestor.find(Inscripcion, {
         where: { estudianteId: dto.estudianteId, gestion: dto.gestion },
+        relations: ['grupo', 'grupo.periodo'],
       });
       const materiasYaInscritas = new Set(
-        inscripcionesPrevias.map((inscripcion) => inscripcion.materiaId),
+        inscripcionesPrevias
+          .filter(
+            (inscripcion) =>
+              String(inscripcion.grupo?.periodo?.numero ?? '').toUpperCase() ===
+              String(periodoNumero).toUpperCase(),
+          )
+          .map((inscripcion) => inscripcion.materiaId),
       );
 
       for (const asignacion of asignaciones) {
@@ -680,8 +706,8 @@ export class ServicioPreinscripcion {
         for (const materia of asignacion.materias) {
           if (materiasYaInscritas.has(materia.materiaId)) {
             throw new BadRequestException(
-              `La materia "${materia.materiaNombre}" ya está inscrita en la gestión ${dto.gestion}. ` +
-                'Una materia solo se puede cursar una vez por gestión.',
+              `La materia "${materia.materiaNombre}" ya está inscrita en el período ${periodoNumero} de la gestión ${dto.gestion}. ` +
+                'Una materia solo se puede cursar una vez por período.',
             );
           }
 
@@ -1176,6 +1202,14 @@ export class ServicioPreinscripcion {
       .where('grupo.carreraId = :carreraId', { carreraId })
       .andWhere('grupo.gestion = :gestion', { gestion });
 
+    // Solo grupos del período abierto: la inscripción es por gestión+período.
+    const periodoAbierto = await this.obtenerPeriodoAbierto(gestion);
+    if (periodoAbierto) {
+      consulta.andWhere('grupo.periodoId = :periodoId', {
+        periodoId: periodoAbierto.id,
+      });
+    }
+
     if (semestre) {
       consulta.andWhere('grupo.semestre = :semestre', { semestre });
     }
@@ -1235,7 +1269,7 @@ export class ServicioPreinscripcion {
     }
 
     const existentes = await this.repositorioGrupo.find({
-      where: { carreraId, gestion },
+      where: { carreraId, gestion, periodoId: periodo.id },
     });
     const clavesExistentes = new Set(
       existentes.map(

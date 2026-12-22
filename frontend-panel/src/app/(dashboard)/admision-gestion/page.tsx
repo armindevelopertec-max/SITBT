@@ -170,6 +170,8 @@ export default function PaginaAdmision() {
         const anio = String(g.anio || g.gestion || '');
         const periodos = Array.isArray(g.periodos) ? g.periodos : [];
         for (const p of periodos) {
+          // Solo el período abierto actual (gestión/período vigente).
+          if (p.estado !== 'abierto') continue;
           opciones.push({
             id: Number(p.id),
             anio,
@@ -199,9 +201,10 @@ export default function PaginaAdmision() {
 
   const abrirConversion = (solicitud: SolicitudAdmision) => {
     setModalConvertir(solicitud);
+    const periodoAbierto = periodosIngreso[0];
     setFormularioConversion({
-      gestionAdmision: new Date().getFullYear().toString(),
-      periodoIngresoId: 0,
+      gestionAdmision: periodoAbierto?.anio || new Date().getFullYear().toString(),
+      periodoIngresoId: periodoAbierto?.id || 0,
       fechaAdmision: new Date().toISOString().split('T')[0],
       carreraId: solicitud.carreraId || 0,
       planEstudioId: 0,
@@ -224,11 +227,17 @@ export default function PaginaAdmision() {
     setCargandoFormulario(true);
     try {
       const periodoSeleccionado = periodosIngreso.find((p) => p.id === formularioConversion.periodoIngresoId);
-      await api.post(`/admision/${modalConvertir.id}/convertir-estudiante`, {
+      const respuesta = await api.post(`/admision/${modalConvertir.id}/convertir-estudiante`, {
         gestionAdmision: periodoSeleccionado?.anio || formularioConversion.gestionAdmision,
         periodoIngresoId: formularioConversion.periodoIngresoId,
       });
 
+      const credenciales = respuesta.data?.usuario;
+      if (credenciales?.nombreUsuario && credenciales?.contrasena) {
+        alert(
+          `Usuario creado:\nUsuario: ${credenciales.nombreUsuario}\nContraseña temporal: ${credenciales.contrasena}\nEntréguela al estudiante (debe cambiarla al ingresar).`,
+        );
+      }
       setModalConvertir(null);
       obtenerSolicitudes();
     } catch (error: any) {
@@ -749,7 +758,12 @@ export default function PaginaAdmision() {
                     });
                   }}
                   opciones={periodosIngreso.map((p) => ({ value: String(p.id), etiqueta: p.etiqueta }))}
-                  placeholder="Seleccionar gestión/período"
+                  placeholder={
+                    periodosIngreso.length === 0
+                      ? 'Sin período abierto'
+                      : 'Seleccionar gestión/período'
+                  }
+                  disabled={periodosIngreso.length === 0}
                 />
               </div>
               <div>

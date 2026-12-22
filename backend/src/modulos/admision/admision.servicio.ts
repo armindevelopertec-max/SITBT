@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DeepPartial } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
 import { SolicitudAdmision, EstadoAdmision } from '../../entidades/solicitud-admision.entidad';
 import { CrearAdmisionDto } from './dto/crear-admision.dto';
 import { ActualizarAdmisionDto } from './dto/actualizar-admision.dto';
@@ -13,8 +14,13 @@ import { Estudiante, EstadoMatriculaEstudiante, OrigenEstudiante } from '../../e
 import { Inscripcion } from '../../entidades/inscripcion.entidad';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
 import { Periodo } from '../../entidades/periodo.entidad';
+import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 import { Carrera } from '../../entidades/carrera.entidad';
 import { ConfiguracionInstitucional } from '../../entidades/configuracion-institucional.entidad';
+import { Usuario } from '../../entidades/usuario.entidad';
+import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
+import { Rol } from '../../entidades/rol.entidad';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 
 @Injectable()
 export class ServicioAdmision {
@@ -149,7 +155,15 @@ export class ServicioAdmision {
     } as ActualizarAdmisionDto);
   }
 
-  async convertirAEstudiante(id: string, gestionAdmision: string, periodoIngresoId?: number): Promise<{ estudiante: Estudiante; persona: Persona }> {
+  async convertirAEstudiante(
+    id: string,
+    gestionAdmision: string,
+    periodoIngresoId?: number,
+  ): Promise<{
+    estudiante: Estudiante;
+    persona: Persona;
+    usuario?: { nombreUsuario: string; contrasena: string };
+  }> {
     const solicitud = await this.obtenerUno(id);
 
     if (solicitud.estado === EstadoAdmision.CONVERTIDO) {
@@ -242,17 +256,30 @@ export class ServicioAdmision {
 
     let gestionIngreso = gestionAdmision;
     let periodoIngresoIdFinal: number | undefined;
-    if (periodoIngresoId) {
-      const periodo = await this.repositorioEstudiante.manager.findOne(Periodo as any, {
-        where: { id: periodoIngresoId } as any,
-        relations: ['gestion'] as any,
-      }) as any;
-      if (!periodo) {
-        throw new BadRequestException('El período de ingreso seleccionado no existe');
-      }
-      periodoIngresoIdFinal = periodo.id;
-      gestionIngreso = String(periodo.gestion?.anio ?? gestionIngreso);
+    // El ingreso solo puede ser al período abierto actual (gestión + período).
+    const periodoDelIngreso = periodoIngresoId
+      ? await this.repositorioEstudiante.manager.findOne(Periodo as any, {
+          where: { id: periodoIngresoId } as any,
+          relations: ['gestion'] as any,
+        }) as any
+      : await this.repositorioEstudiante.manager.findOne(Periodo as any, {
+          where: { estado: EstadoPeriodo.ABIERTO } as any,
+          relations: ['gestion'] as any,
+        }) as any;
+    if (!periodoDelIngreso) {
+      throw new BadRequestException(
+        periodoIngresoId
+          ? 'El período de ingreso seleccionado no existe'
+          : 'No hay un período abierto para registrar el ingreso',
+      );
     }
+    if (periodoDelIngreso.estado !== EstadoPeriodo.ABIERTO) {
+      throw new BadRequestException(
+        'El período de ingreso debe ser el período abierto actual',
+      );
+    }
+    periodoIngresoIdFinal = periodoDelIngreso.id;
+    gestionIngreso = String(periodoDelIngreso.gestion?.anio ?? gestionIngreso);
 
     const codigoInscripcion = await this.generarCodigoInscripcion(solicitud);
 
@@ -281,11 +308,44 @@ export class ServicioAdmision {
 
     const estudianteGuardado = (await this.repositorioEstudiante.save(estudiante)) as Estudiante;
 
+    // Usuario de acceso del estudiante (igual que en la creación normal):
+    // sin esto, el convertido no puede iniciar sesión.
+    const manager = this.repositorioEstudiante.manager;
+    const nombreUsuario = `est_${estudianteGuardado.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const usuarioExistente = await manager.findOne(Usuario, {
+      where: [{ nombreUsuario }, { personaId: estudianteGuardado.personaId }],
+    });
+
+    let credenciales: { nombreUsuario: string; contrasena: string } | undefined;
+    if (!usuarioExistente) {
+      const contrasena = generarContrasenaTemporal();
+      const usuario = await manager.save(
+        manager.create(Usuario, {
+          personaId: estudianteGuardado.personaId,
+          nombreUsuario,
+          contrasenaHash: await bcrypt.hash(contrasena, 10),
+          estado: 'activo' as any,
+        }),
+      );
+      const rolEstudiante = await manager.findOne(Rol, {
+        where: { codigo: 'estudiante' },
+      });
+      if (rolEstudiante) {
+        await manager.save(
+          manager.create(UsuarioRol, {
+            usuarioId: usuario.id,
+            rolId: rolEstudiante.id,
+          }),
+        );
+      }
+      credenciales = { nombreUsuario, contrasena };
+    }
+
     solicitud.estado = EstadoAdmision.CONVERTIDO;
     solicitud.estudianteConvertidoId = estudianteGuardado.id;
     await this.repositorioSolicitud.save(solicitud);
 
-    return { estudiante: estudianteGuardado, persona };
+    return { estudiante: estudianteGuardado, persona, usuario: credenciales };
   }
 
   private async generarCodigoInscripcion(solicitud: SolicitudAdmision): Promise<string> {
