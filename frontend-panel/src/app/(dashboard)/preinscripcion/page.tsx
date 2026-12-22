@@ -12,6 +12,8 @@ import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { BuscadorFiltro } from '@/componentes/iu/barra-filtros';
 import { Paginacion } from '@/componentes/iu/paginacion';
 import { cn, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
+import { CredencialMatricula, type DatosCredencialMatricula } from '@/componentes/credencial-matricula';
+import { BoletaAsignacion, type DatosBoletaAsignacion } from '@/componentes/boleta-asignacion';
 import {
   Search,
   Loader2,
@@ -183,6 +185,374 @@ export default function PaginaPreinscripcion() {
   const [gestionCargada, setGestionCargada] = useState(false);
   const preseleccionRef = useRef(false);
   const [resultadoInscripcion, setResultadoInscripcion] = useState<any>(null);
+
+  const [credencialAbierta, setCredencialAbierta] = useState(false);
+  const [boletaAbierta, setBoletaAbierta] = useState(false);
+
+  // Documentos de un estudiante ya inscrito (acciones en la lista).
+  const [documentoEstudiante, setDocumentoEstudiante] = useState<EstudianteInscrito | null>(null);
+  const [tipoDocumento, setTipoDocumento] = useState<'credencial' | 'boleta' | null>(null);
+  const [datosDocumento, setDatosDocumento] = useState<DatosBoletaAsignacion | null>(null);
+  const [datosCredencialDocumento, setDatosCredencialDocumento] = useState<DatosCredencialMatricula | null>(null);
+  const [cargandoDocumento, setCargandoDocumento] = useState(false);
+
+  const construirDatosBoleta = (): DatosBoletaAsignacion | null => {
+    if (!estudianteSeleccionado) return null;
+    const persona = estudianteSeleccionado.persona;
+    const fechaBase = resultadoInscripcion?.inscripciones?.[0]?.fechaInscripcion;
+    const fechaInscripcion = fechaBase
+      ? new Date(fechaBase).toLocaleString('es-BO')
+      : new Date().toLocaleString('es-BO');
+
+    const gruposPorId = new Map((grupos as any[]).map((g: any) => [g.id, g]));
+    const baseMateriasSel: any[] = materiasSeleccionadas.length > 0
+      ? (materiasSeleccionadas as any[])
+      : ((materias as any[]) || []);
+    const materiasBoleta = baseMateriasSel.length > 0
+      ? baseMateriasSel.map((m: any) => {
+          const grupoId = (grupoPorSemestre as any)[m.semestre];
+          const grupo: any = grupoId ? gruposPorId.get(grupoId) : undefined;
+          const turnoNombre = grupo?.turnoNombre || grupo?.turno?.nombre || '';
+          const turno = turnoNombre ? String(turnoNombre).trim().charAt(0).toUpperCase() : '—';
+          return {
+            codigo: m.materiaCodigo || '-',
+            nombre: m.materiaNombre || m.nombre || '-',
+            semestre: m.semestre || 0,
+            paralelo: grupo?.paralelo || '—',
+            turno,
+          };
+        })
+      : ((resultadoInscripcion?.inscripciones || []) as any[]).map((ins: any) => ({
+          codigo: ins.materiaCodigo || '-',
+          nombre: ins.materiaNombre || ins.nombre || '-',
+          semestre: ins.semestre || 0,
+          paralelo: ins.paralelo || '—',
+          turno: ins.turno || '—',
+        }));
+
+    return {
+      gestion: gestionActual,
+      periodo: periodoActual,
+      numeroBoleta: resultadoInscripcion?.boletaNumero,
+      fechaInscripcion,
+      estudiante: {
+        ci: persona?.ci ?? '',
+        apellidoPaterno: persona?.apellidoPaterno ?? '',
+        apellidoMaterno: persona?.apellidoMaterno ?? '',
+        nombres: persona?.nombres ?? '',
+        codigo: estudianteSeleccionado.codigoInscripcion,
+        carrera: estudianteSeleccionado.carrera?.nombre ?? '',
+        plan: estudianteSeleccionado.plan_estudio?.numeroRm || undefined,
+      },
+      materias: materiasBoleta,
+    };
+  };
+
+  const imprimirBoleta = () => {
+    const contenido = document.getElementById('boleta-asignacion-print');
+    if (!contenido) {
+      window.print();
+      return;
+    }
+    const ventana = window.open('', '_blank', 'width=980,height=900');
+    if (!ventana) return;
+    ventana.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"/>
+      <title>Boleta de Inscripción</title>
+      <style>
+        @page { size: A4 portrait; margin: 10mm; }
+        body { margin:0; background:#f0f0f0; font-family: Arial, Helvetica, sans-serif; }
+        .acciones { padding: 10px 14px; }
+        .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #14213d; background: #14213d; color: #fff; font-size: 13px; cursor: pointer; }
+        @media print { .acciones{display:none;} body{background:#fff;} }
+      </style></head><body>
+      <div class="acciones"><button class="btn" onclick="window.print()">Imprimir boleta</button></div>
+      ${contenido.outerHTML}
+      </body></html>`);
+    ventana.document.close();
+    ventana.focus();
+  };
+
+  const construirDatosCredencial = (): DatosCredencialMatricula | null => {
+    if (!estudianteSeleccionado) return null;
+    const persona = estudianteSeleccionado.persona;
+    const numeroMatricula = estudianteSeleccionado.codigoInscripcion;
+    const fechaBase = resultadoInscripcion?.inscripciones?.[0]?.fechaInscripcion;
+    const fechaMatricula = fechaBase
+      ? new Date(fechaBase).toLocaleDateString('es-BO')
+      : new Date().toLocaleDateString('es-BO');
+    const semestresNivel = Array.from(
+      new Set(
+        (materiasSeleccionadas.length > 0 ? materiasSeleccionadas : materias)
+          .map((m) => m.semestre)
+          .filter((s): s is number => typeof s === 'number')
+      )
+    ).sort((a, b) => a - b);
+    const nivel = semestresNivel.length > 0
+      ? semestresNivel.map((s) => `Nivel ${s}`).join(', ')
+      : undefined;
+    const nombreCompleto = [persona?.nombres, persona?.apellidoPaterno, persona?.apellidoMaterno].filter(Boolean).join(' ');
+    const qrTexto = [
+      'INSTITUTO TECNOLÓGICO "BOLIVIANA DE TECNOLOGÍA"',
+      `Gestión ${gestionActual} - Período ${periodoActual}`,
+      `N.º de matrícula: ${numeroMatricula}`,
+      `Estudiante: ${nombreCompleto}`,
+      `CI: ${persona?.ci ?? ''}`,
+      `Carrera: ${estudianteSeleccionado.carrera?.nombre ?? ''}`,
+    ].join('\n');
+    return {
+      nombres: persona?.nombres ?? '',
+      apellidoPaterno: persona?.apellidoPaterno ?? '',
+      apellidoMaterno: persona?.apellidoMaterno ?? '',
+      ci: persona?.ci ?? '',
+      numeroMatricula,
+      carrera: estudianteSeleccionado.carrera?.nombre ?? '',
+      gestion: gestionActual,
+      periodo: periodoActual,
+      fechaMatricula,
+      nivel,
+      qrTexto,
+    };
+  };
+
+  const abrirDocumentoInscrito = async (
+    estudiante: EstudianteInscrito,
+    tipo: 'credencial' | 'boleta',
+  ) => {
+    setDocumentoEstudiante(estudiante);
+    setTipoDocumento(tipo);
+    setDatosDocumento(null);
+    setDatosCredencialDocumento(null);
+    setCargandoDocumento(true);
+    try {
+      const respuesta = await api.get('/preinscripcion/boleta', {
+        params: {
+          estudianteId: estudiante.id,
+          gestion: gestionActual,
+          periodo: periodoActual,
+        },
+      });
+      const datos = respuesta.data;
+      const partes = estudiante.apellidos.trim().split(/\s+/);
+      const nombres = estudiante.nombres;
+      const apellidoPaterno = datos?.estudiante?.apellidoPaterno || partes[0] || '';
+      const apellidoMaterno = datos?.estudiante?.apellidoMaterno || partes.slice(1).join(' ') || '';
+      const etiquetaPeriodo = datos?.gestion?.periodo || periodoActual;
+      const etiquetaGestion = datos?.gestion?.anio || gestionActual;
+      const fechaDocumento = datos?.boleta?.fechaEmision
+        ? new Date(datos.boleta.fechaEmision).toLocaleString('es-BO')
+        : new Date().toLocaleString('es-BO');
+      const fechaCredencial = datos?.boleta?.fechaEmision
+        ? new Date(datos.boleta.fechaEmision).toLocaleDateString('es-BO')
+        : new Date().toLocaleDateString('es-BO');
+      const semestres = Array.from(
+        new Set(
+          ((datos?.materias || []) as any[])
+            .map((materia: any) => Number(materia.semestre))
+            .filter((semestre: number) => Number.isFinite(semestre) && semestre > 0),
+        ),
+      ).sort((a, b) => a - b);
+      const nombreCredencial = [nombres, apellidoPaterno, apellidoMaterno].filter(Boolean).join(' ');
+
+      setDatosDocumento({
+        gestion: etiquetaGestion,
+        periodo: etiquetaPeriodo,
+        numeroBoleta: datos?.boleta?.numero || undefined,
+        fechaInscripcion: fechaDocumento,
+        estudiante: {
+          ci: datos?.estudiante?.ci || estudiante.ci,
+          apellidoPaterno,
+          apellidoMaterno,
+          nombres,
+          codigo: datos?.estudiante?.codigo || estudiante.codigoInscripcion,
+          carrera: datos?.estudiante?.carrera || estudiante.carrera,
+          plan: datos?.estudiante?.plan || undefined,
+        },
+        materias: ((datos?.materias || []) as any[]).map((materia: any) => ({
+          codigo: materia.codigo || '-',
+          nombre: materia.nombre || '-',
+          semestre: Number(materia.semestre) || 0,
+          paralelo: materia.paralelo || '—',
+          turno: materia.turnoNombre
+            ? String(materia.turnoNombre).trim().charAt(0).toUpperCase()
+            : materia.turno
+              ? String(materia.turno).trim().charAt(0).toUpperCase()
+              : '—',
+        })),
+      } as DatosBoletaAsignacion);
+
+      setDatosCredencialDocumento({
+        nombres,
+        apellidoPaterno,
+        apellidoMaterno,
+        ci: datos?.estudiante?.ci || estudiante.ci,
+        numeroMatricula: datos?.estudiante?.codigo || estudiante.codigoInscripcion,
+        carrera: datos?.estudiante?.carrera || estudiante.carrera,
+        gestion: etiquetaGestion,
+        periodo: etiquetaPeriodo,
+        fechaMatricula: fechaCredencial,
+        fotoUrl: datos?.estudiante?.fotoUrl || undefined,
+        nivel:
+          semestres.length > 0
+            ? semestres.map((semestre) => `Nivel ${semestre}`).join(', ')
+            : undefined,
+        qrTexto: [
+          'INSTITUTO TECNOLÓGICO "BOLIVIANA DE TECNOLOGÍA"',
+          `Gestión ${etiquetaGestion} - Período ${etiquetaPeriodo}`,
+          `N.º de matrícula: ${datos?.estudiante?.codigo || estudiante.codigoInscripcion}`,
+          `Estudiante: ${nombreCredencial}`,
+          `CI: ${datos?.estudiante?.ci || estudiante.ci}`,
+          `Carrera: ${datos?.estudiante?.carrera || estudiante.carrera}`,
+        ].join('\n'),
+      } as DatosCredencialMatricula);
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo cargar el documento del estudiante'));
+    } finally {
+      setCargandoDocumento(false);
+    }
+  };
+
+  const cerrarDocumentoInscrito = () => {
+    setDocumentoEstudiante(null);
+    setTipoDocumento(null);
+    setDatosDocumento(null);
+    setDatosCredencialDocumento(null);
+  };
+
+  const imprimirCredencial = () => {
+    const datos =
+      tipoDocumento === 'credencial' && datosCredencialDocumento
+        ? datosCredencialDocumento
+        : construirDatosCredencial();
+    if (!datos) return;
+    const nombreCompleto = [datos.apellidoPaterno, datos.apellidoMaterno, datos.nombres].filter(Boolean).join(' ');
+    const apellidos = [datos.apellidoPaterno, datos.apellidoMaterno].filter(Boolean).join(' ');
+    const ventana = window.open('', '_blank', 'width=980,height=700');
+    if (!ventana) return;
+    const esc = (v: string) => (v || '—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const instName = 'Instituto Tecnológico “Boliviana de Tecnología”';
+    const instUpper = instName.toUpperCase();
+    const words = instUpper.trim().split(/\s+/);
+    const total = instUpper.length; const half = total/2; let acc=0; let cut=0;
+    for(let i=0;i<words.length;i++){ const next=acc+(i?1:0)+words[i].length; if(i>0 && next>half){cut=i; break;} acc=next; }
+    const line1 = cut? words.slice(0,cut).join(' ') : words.join(' ');
+    const line2 = cut? words.slice(cut).join(' ') : '';
+    const year = datos.gestion;
+    const periodName = datos.periodo ? `${datos.periodo} / ${year}` : year;
+    ventana.document.write(`<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Credencial de Matrícula - ${esc(nombreCompleto)}</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; background:#f0f0f0; }
+  .hoja { padding: 10mm; }
+  .acciones { margin-bottom: 8mm; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #14213d; background: #14213d; color: #fff; font-size: 13px; cursor: pointer; }
+  .nota { font-size:12px; color:#333; margin-top:6px; }
+  #credential-document { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; justify-content:center; }
+  .cred-card { width: 85.6mm; height: 54mm; border: 1px solid #333; border-radius: 6px; position: relative; overflow: hidden; display:flex; flex-direction:column; background:#faf7f1; box-sizing:border-box; }
+  .watermark { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:58%; z-index:0; pointer-events:none; opacity:0.12; }
+  .watermark img { width:100%; height:auto; display:block; }
+  .band { min-height: 16.2mm; background: #14213d26; display:flex; align-items:center; gap:2mm; padding:2mm 2.2mm; position:relative; z-index:1; }
+  .logo { width:11mm; height:11mm; object-fit:contain; flex-shrink:0; }
+  .band-center { min-width:0; flex:1; text-align:center; }
+  .inst-line { font-weight:900; color:#0c1a2b; line-height:1.2; white-space:nowrap; }
+  .inst-line1 { font-size:2.5mm; }
+  .inst-line2 { font-size:2.65mm; }
+  .slogan { font-size:1.7mm; color:#3576a3; font-weight:700; font-style:italic; font-family:"Noto Serif","Times New Roman",serif; letter-spacing:0.05mm; margin-top:0.4mm; white-space:nowrap; }
+  .front-body { display:flex; gap:3.2mm; padding:2.6mm 3.2mm; flex:1; position:relative; z-index:1; }
+  .front-fields { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:2.2mm; text-align:center; }
+  .fields-grid { display:grid; grid-template-columns:1fr 1fr; gap:2mm 3.5mm; text-align:center; }
+  .photo { width:30mm; height:30mm; border:1.5px solid #14213d; background:#fff; flex-shrink:0; display:flex; align-items:center; justify-content:center; overflow:hidden; align-self:center; }
+  .photo svg { width:46%; height:46%; }
+  .gestion-pill { background:#c89b3c; color:#14213d; border-radius:1.6mm; padding:1mm 1.8mm; text-align:center; flex-shrink:0; min-width:16mm; align-self:center; }
+  .gestion-pill .g1 { font-size:1.5mm; font-weight:700; letter-spacing:0.1mm; }
+  .gestion-pill .g2 { font-size:2.3mm; font-weight:800; line-height:1.15; }
+  .label { font-size:1.75mm; color:#2f2f2f; text-transform:uppercase; letter-spacing:0.12mm; text-align:center; }
+  .value { font-size:2.6mm; font-weight:800; color:#141414; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
+  .value.big { font-size:3.3mm; }
+  .value.golden { color:#14213d; }
+  .value.small { font-size:2.45mm; }
+  .back-body { display:flex; gap:3.5mm; padding:3mm 3.6mm; flex:1; position:relative; z-index:1; align-items:center; }
+  .col { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:2mm; text-align:center; }
+  .qr-col { display:flex; flex-direction:column; align-items:center; gap:1mm; flex-shrink:0; justify-content:center; }
+  .qr-box { width:24mm; height:24mm; border:0.3mm solid #ccc; background:#fff; display:flex; align-items:center; justify-content:center; font-size:1.6mm; color:#333; text-align:center; padding:1mm; box-sizing:border-box; font-weight:700; }
+  .qr-img { width:24mm; height:24mm; display:block; background:#fff; }
+  .qr-label { font-size:1.7mm; color:#333; font-style:italic; text-align:center; }
+  .cred-footer { text-align:center; padding-bottom:2.6mm; position:relative; z-index:1; }
+  .cred-footer div { font-size:1.45mm; color:#777; }
+  @media print { .acciones{display:none;} body{background:#fff;} .hoja{padding:0;} }
+</style>
+</head>
+<body>
+<div class="hoja">
+  <div class="acciones">
+    <button class="btn" onclick="window.print()">Imprimir credencial (tamaño real)</button>
+    <div class="nota">Tamaño CR80: 85.6 × 54 mm. Imprima en escala 100% / tamaño real.</div>
+  </div>
+  <div id="credential-document">
+    <div class="cred-card">
+      <div class="watermark"><img src="/logo.png" alt="" onerror="this.style.display='none'"/></div>
+      <div class="band">
+        <img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"/>
+        <div class="band-center">
+          <div class="inst-line inst-line1">${esc(line1)}</div>
+          ${line2 ? `<div class="inst-line inst-line2">${esc(line2)}</div>` : ''}
+          <div class="slogan">“Conectando Mentes, Impulsando el Progreso”</div>
+        </div>
+        <div class="gestion-pill"><div class="g1">GESTIÓN</div><div class="g2">${esc(periodName)}</div></div>
+      </div>
+      <div class="front-body">
+        <div class="front-fields">
+          <div><div class="label">N.º de matrícula (Registro único)</div><div class="value big golden">${esc(datos.numeroMatricula)}</div></div>
+          <div class="fields-grid">
+            <div><div class="label">Apellidos</div><div class="value">${esc(apellidos)}</div></div>
+            <div><div class="label">Nombres</div><div class="value">${esc(datos.nombres)}</div></div>
+            <div><div class="label">Carrera</div><div class="value">${esc(datos.carrera)}</div></div>
+            <div><div class="label">Fecha</div><div class="value">${esc(datos.fechaMatricula)}</div></div>
+          </div>
+        </div>
+        <div class="photo"><svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="22" r="13" fill="#c4c4c4"/><path d="M9 62c0-13.5 10.3-22 23-22s23 8.5 23 22v2H9v-2z" fill="#c4c4c4"/></svg></div>
+      </div>
+    </div>
+
+    <div class="cred-card">
+      <div class="watermark"><img src="/logo.png" alt="" onerror="this.style.display='none'"/></div>
+      <div class="band">
+        <img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"/>
+        <div class="band-center">
+          <div class="inst-line inst-line1">${esc(line1)}</div>
+          ${line2 ? `<div class="inst-line inst-line2">${esc(line2)}</div>` : ''}
+          <div class="slogan">“Conectando Mentes, Impulsando el Progreso”</div>
+        </div>
+      </div>
+      <div class="back-body">
+        <div class="col">
+          <div><div class="label">Apellidos</div><div class="value small">${esc(apellidos)}</div></div>
+          <div><div class="label">Nombres</div><div class="value small">${esc(datos.nombres)}</div></div>
+          <div><div class="label">Carrera</div><div class="value small">${esc(datos.carrera)}</div></div>
+          <div><div class="label">Nivel</div><div class="value small">${esc(datos.nivel || '—')}</div></div>
+        </div>
+        <div class="col">
+          <div><div class="label">Fecha</div><div class="value small">${esc(datos.fechaMatricula)}</div></div>
+          <div><div class="label">C. de identidad</div><div class="value small">${esc(datos.ci)}</div></div>
+          <div><div class="label">Registro único</div><div class="value small">${esc(datos.numeroMatricula)}</div></div>
+          <div><div class="label">Gestión actual</div><div class="value small">${esc(periodName)}</div></div>
+        </div>
+        <div class="qr-col">
+          <img class="qr-img" src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=0&data=${encodeURIComponent(datos.qrTexto || datos.numeroMatricula)}" alt="QR" width="92" height="92" />
+          <span class="qr-label">Código QR de verificación</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>`);
+    ventana.document.close();
+    ventana.focus();
+  };
 
   useEffect(() => {
     obtenerGestionActual();
@@ -669,51 +1039,72 @@ export default function PaginaPreinscripcion() {
             <>
               <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-border">
                 {inscritos.map((estudiante) => (
-                  <button
+                  <div
                     key={estudiante.id}
-                    type="button"
-                    onClick={() =>
-                      seleccionarEstudiante({
-                        id: estudiante.id,
-                        codigoInscripcion: estudiante.codigoInscripcion,
-                        gestionAdmision: gestionActual,
-                        persona: {
-                          ci: estudiante.ci,
-                          nombres: estudiante.nombres,
-                          apellidoPaterno: estudiante.apellidos.split(' ')[0] ?? '',
-                          apellidoMaterno:
-                            estudiante.apellidos.split(' ').slice(1).join(' ') || '',
-                        },
-                        carrera: { id: estudiante.carreraId, nombre: estudiante.carrera },
-                      } as Estudiante)
-                    }
-                    className="group flex w-full items-center gap-4 bg-card p-4 text-left transition-colors hover:bg-muted/40"
+                    className="group flex w-full flex-col gap-3 bg-card p-4 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:gap-4"
                   >
-                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-900/30 font-semibold text-emerald-700 dark:text-emerald-300">
-                      {obtenerIniciales(
-                        `${estudiante.nombres} ${estudiante.apellidos}`,
-                      ) || '?'}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-foreground">
-                        {estudiante.nombres} {estudiante.apellidos}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        seleccionarEstudiante({
+                          id: estudiante.id,
+                          codigoInscripcion: estudiante.codigoInscripcion,
+                          gestionAdmision: gestionActual,
+                          persona: {
+                            ci: estudiante.ci,
+                            nombres: estudiante.nombres,
+                            apellidoPaterno: estudiante.apellidos.split(' ')[0] ?? '',
+                            apellidoMaterno:
+                              estudiante.apellidos.split(' ').slice(1).join(' ') || '',
+                          },
+                          carrera: { id: estudiante.carreraId, nombre: estudiante.carrera },
+                        } as Estudiante)
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-4 text-left"
+                    >
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-900/30 font-semibold text-emerald-700 dark:text-emerald-300">
+                        {obtenerIniciales(
+                          `${estudiante.nombres} ${estudiante.apellidos}`,
+                        ) || '?'}
                       </span>
-                      <span className="block truncate text-sm text-muted-foreground">
-                        CI {estudiante.ci} · {estudiante.codigoInscripcion}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-foreground">
+                          {estudiante.nombres} {estudiante.apellidos}
+                        </span>
+                        <span className="block truncate text-sm text-muted-foreground">
+                          CI {estudiante.ci} · {estudiante.codigoInscripcion}
+                        </span>
+                        <span className="block truncate text-sm text-muted-foreground">
+                          {estudiante.carrera}
+                        </span>
                       </span>
-                      <span className="block truncate text-sm text-muted-foreground">
-                        {estudiante.carrera}
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <Insignia variante="exito">Inscrito</Insignia>
+                        <span className="text-xs text-muted-foreground">
+                          {estudiante.totalMaterias} materia
+                          {estudiante.totalMaterias === 1 ? '' : 's'}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <Insignia variante="exito">Inscrito</Insignia>
-                      <span className="text-xs text-muted-foreground">
-                        {estudiante.totalMaterias} materia
-                        {estudiante.totalMaterias === 1 ? '' : 's'}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-muted-foreground" />
-                  </button>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-muted-foreground" />
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                      <Boton
+                        variante="contorno"
+                        tamano="pequeno"
+                        onClick={() => void abrirDocumentoInscrito(estudiante, 'credencial')}
+                      >
+                        <CreditCard className="mr-2 h-4 w-4" />
+                        Ver credencial matrícula
+                      </Boton>
+                      <Boton
+                        tamano="pequeno"
+                        onClick={() => void abrirDocumentoInscrito(estudiante, 'boleta')}
+                      >
+                        <Printer className="mr-2 h-4 w-4" />
+                        Ver boleta de inscripción
+                      </Boton>
+                    </div>
+                  </div>
                 ))}
               </div>
 
@@ -727,6 +1118,70 @@ export default function PaginaPreinscripcion() {
                 }}
               />
             </>
+          )}
+
+          {documentoEstudiante && tipoDocumento && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+              <div className="max-h-[94vh] w-full max-w-[96vw] overflow-auto rounded-2xl border border-border bg-background p-5 shadow-xl">
+                <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-lg font-semibold text-foreground">
+                      {tipoDocumento === 'credencial'
+                        ? 'Credencial de matrícula'
+                        : 'Boleta de inscripción'}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      {documentoEstudiante.nombres} {documentoEstudiante.apellidos} ·{' '}
+                      {documentoEstudiante.codigoInscripcion} · {periodoActual}/{gestionActual}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Boton variante="contorno" onClick={cerrarDocumentoInscrito}>
+                      Cerrar
+                    </Boton>
+                    <Boton
+                      onClick={() => {
+                        if (tipoDocumento === 'credencial') imprimirCredencial();
+                        else imprimirBoleta();
+                      }}
+                      disabled={cargandoDocumento}
+                    >
+                      <Printer className="mr-2 h-4 w-4" />
+                      {tipoDocumento === 'credencial'
+                        ? 'Imprimir credencial'
+                        : 'Imprimir boleta'}
+                    </Boton>
+                  </div>
+                </div>
+                {cargandoDocumento ? (
+                  <div className="flex justify-center py-12">
+                    <Loader2 className="h-8 w-8 animate-spin text-primary-600 dark:text-primary-400" />
+                  </div>
+                ) : tipoDocumento === 'credencial' && datosCredencialDocumento ? (
+                  <>
+                    <div className="overflow-auto rounded-xl border border-border bg-muted/30 p-6">
+                      <CredencialMatricula datos={datosCredencialDocumento} lado="ambos" />
+                    </div>
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Vista ampliada solo para visualización. La impresión mantiene el tamaño real
+                      CR80 (85.6 × 54 mm) a escala 100%.
+                    </p>
+                  </>
+                ) : tipoDocumento === 'boleta' && datosDocumento ? (
+                  <div className="overflow-auto rounded-xl border border-border bg-muted/30 p-4 flex justify-center">
+                    <div style={{ zoom: 1.55 }}>
+                      <div id="boleta-asignacion-print">
+                        <BoletaAsignacion datos={datosDocumento} />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="py-10 text-center text-sm text-muted-foreground">
+                    No se pudo cargar el documento.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -1204,11 +1659,66 @@ export default function PaginaPreinscripcion() {
             <RotateCcw className="mr-2 h-4 w-4" />
             Nueva inscripción
           </Boton>
-          <Boton onClick={() => window.print()}>
+          <Boton variante="contorno" onClick={() => setCredencialAbierta(true)}>
+            <CreditCard className="mr-2 h-4 w-4" />
+            Ver credencial matrícula
+          </Boton>
+          <Boton onClick={() => setBoletaAbierta(true)}>
             <Printer className="mr-2 h-4 w-4" />
-            Imprimir comprobante
+            Ver boleta de inscripción
           </Boton>
         </div>
+
+        {credencialAbierta && construirDatosCredencial() && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+            <div className="max-h-[94vh] w-full max-w-[96vw] overflow-auto rounded-2xl border border-border bg-background p-5 shadow-xl">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-foreground">Credencial de matrícula</h3>
+                  <p className="text-sm text-muted-foreground">Anverso y reverso · tamaño CR80 (85.6 × 54 mm).</p>
+                </div>
+                <div className="flex gap-2">
+                  <Boton variante="contorno" onClick={() => setCredencialAbierta(false)}>Cerrar</Boton>
+                  <Boton onClick={imprimirCredencial}>
+                    <Printer className="mr-2 h-4 w-4" />
+                    Imprimir credencial
+                  </Boton>
+                </div>
+              </div>
+              <div className="overflow-auto rounded-xl border border-border bg-muted/30 p-6">
+                <CredencialMatricula datos={construirDatosCredencial()!} lado="ambos" />
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">Vista ampliada solo para visualización. La impresión mantiene el tamaño real CR80 (85.6 × 54 mm) a escala 100%.</p>
+            </div>
+          </div>
+        )}
+
+        {boletaAbierta && construirDatosBoleta() && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+            <div className="max-h-[94vh] w-full max-w-[96vw] overflow-auto rounded-2xl border border-border bg-background p-5 shadow-xl">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-foreground">Boleta de inscripción</h3>
+                  <p className="text-sm text-muted-foreground">Materias inscritas del período (formato imprimible).</p>
+                </div>
+                <div className="flex gap-2">
+                  <Boton variante="contorno" onClick={() => setBoletaAbierta(false)}>Cerrar</Boton>
+                  <Boton onClick={imprimirBoleta}>
+                    <Printer className="mr-2 h-4 w-4" />
+                    Imprimir boleta
+                  </Boton>
+                </div>
+              </div>
+              <div className="overflow-auto rounded-xl border border-border bg-muted/30 p-4 flex justify-center">
+                <div style={{ zoom: 1.55 }}>
+                  <div id="boleta-asignacion-print">
+                    <BoletaAsignacion datos={construirDatosBoleta()!} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </TablaPasoTarjeta>
   );

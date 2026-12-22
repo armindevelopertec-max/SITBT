@@ -247,23 +247,51 @@ export class ServicioPreinscripcion {
     gestion: Gestion,
     periodoNumero: string,
   ): Promise<ResultadoCalcularMaterias> {
-    // En periodo II lo anterior es el periodo I de la misma gestión; en periodo I,
-    // el periodo II de la gestión anterior. La tabla `inscripciones` no guarda el
-    // periodo, por lo que se toma la gestión anterior completa.
-    const gestionAnterior = periodoNumero === 'II' ? gestion.anio : String(parseInt(gestion.anio) - 1);
+    // Historial completo anterior a la gestión/período destino: lo aprobado
+    // no se vuelve a ofertar y lo reprobado pendiente se repite. En periodo
+    // II incluye también el I de la misma gestión (excluyendo lo ya cursado
+    // o inscrito en II). El corte es por gestión + período del grupo.
+    const anioGestion = parseInt(gestion.anio, 10);
 
     const materiasReprobadas: ResultadoCalcularMaterias['materiasReprobadas'] = [];
     const idsMateriasAprobadas: number[] = [];
-    let totalReprobadas = 0;
     let semestreActual = 1;
 
-    const inscripcionesAnteriores = await this.repositorioInscripcion.find({
-      where: {
-        estudianteId: estudiante.id,
-        gestion: gestionAnterior,
-      },
-      relations: ['materia', 'materiaPlan'],
+    const todasLasInscripciones = await this.repositorioInscripcion.find({
+      where: { estudianteId: estudiante.id },
+      relations: ['materia', 'materiaPlan', 'grupo', 'grupo.periodo'],
     });
+
+    const esDeGestionAnteriorOActual = (inscripcion: Inscripcion) => {
+      const anio = parseInt(inscripcion.gestion, 10);
+      if (Number.isNaN(anio)) return false;
+      if (periodoNumero === 'II') {
+        if (anio < anioGestion) return true;
+        if (anio === anioGestion) {
+          const numero =
+            inscripcion.grupo?.periodo?.numero?.toUpperCase() ?? '';
+          return numero !== 'II';
+        }
+        return false;
+      }
+      return anio < anioGestion;
+    };
+
+    const inscripcionesAnteriores = todasLasInscripciones.filter(
+      esDeGestionAnteriorOActual,
+    );
+
+    // Estado final por materia en el historial: si se aprobó después de
+    // reprobar, ya no está pendiente de repetición.
+    const ultimaPorMateria = new Map<number, Inscripcion>();
+    for (const inscripcion of inscripcionesAnteriores) {
+      const previa = ultimaPorMateria.get(inscripcion.materiaId);
+      const fechaNueva = new Date(inscripcion.creadoEn).getTime();
+      const fechaPrevia = previa ? new Date(previa.creadoEn).getTime() : -1;
+      if (!previa || fechaNueva >= fechaPrevia) {
+        ultimaPorMateria.set(inscripcion.materiaId, inscripcion);
+      }
+    }
 
     // Las materias convalidadas cuentan como aprobadas y no se vuelven a
     // ofertar en la preinscripción.
@@ -279,17 +307,23 @@ export class ServicioPreinscripcion {
       }
     }
 
+    // Solo el estado final de cada materia define lo aprobado/pendiente.
     for (const inscripcion of inscripcionesAnteriores) {
+      if (inscripcion.estado === EstadoInscripcion.APROBADO) {
+        if (!idsMateriasAprobadas.includes(inscripcion.materiaId)) {
+          idsMateriasAprobadas.push(inscripcion.materiaId);
+        }
+      }
+    }
+
+    for (const inscripcion of ultimaPorMateria.values()) {
       if (inscripcion.estado === EstadoInscripcion.REPROBADO) {
         materiasReprobadas.push({
           materiaId: inscripcion.materiaId,
           materiaNombre: inscripcion.materia?.nombre || 'Desconocida',
           nota: inscripcion.notaFinal || 0,
-          gestionAnterior: gestionAnterior,
+          gestionAnterior: inscripcion.gestion,
         });
-        totalReprobadas++;
-      } else if (inscripcion.estado === EstadoInscripcion.APROBADO) {
-        idsMateriasAprobadas.push(inscripcion.materiaId);
       }
 
       const semestreCursado = inscripcion.materiaPlan?.semestre ?? inscripcion.semestre;
@@ -297,6 +331,8 @@ export class ServicioPreinscripcion {
         semestreActual = Math.max(semestreActual, semestreCursado + 1);
       }
     }
+
+    const totalReprobadas = materiasReprobadas.length;
 
     const materiasPlan = await this.repositorioMateriaPlan.find({
       where: { planEstudioId: estudiante.planEstudioId },
@@ -829,13 +865,21 @@ export class ServicioPreinscripcion {
     const periodoNumero = periodo || this.obtenerNumeroPeriodoActual(gestionEntidad);
     const periodoEntidad = gestionEntidad.periodos?.find((periodoEncontrado) => periodoEncontrado.numero === periodoNumero);
 
-      const inscripciones = await this.repositorioInscripcion.find({
-      where: {
-        estudianteId: estudianteId,
-        gestion: gestion,
-      },
-      relations: ['materia', 'grupo', 'grupo.turno'],
-    });
+    // La boleta es por gestión + período: solo inscripciones de grupos de
+    // ese período (no mezclar las del otro período de la gestión).
+    const inscripciones = (
+      await this.repositorioInscripcion.find({
+        where: {
+          estudianteId: estudianteId,
+          gestion: gestion,
+        },
+        relations: ['materia', 'grupo', 'grupo.turno', 'grupo.periodo'],
+      })
+    ).filter(
+      (inscripcion) =>
+        String(inscripcion.grupo?.periodo?.numero ?? '').toUpperCase() ===
+        String(periodoNumero).toUpperCase(),
+    );
 
     const boleta = await this.repositorioDocumento.findOne({
       where: {
@@ -847,14 +891,6 @@ export class ServicioPreinscripcion {
     });
 
     return {
-      estudiante: {
-        id: estudiante.id,
-        nombre: `${estudiante.persona?.apellidoPaterno || ''} ${estudiante.persona?.apellidoMaterno || ''} ${estudiante.persona?.nombres || ''}`,
-        ci: estudiante.persona?.ci,
-        codigo: estudiante.codigoInscripcion,
-        carrera: estudiante.carrera?.nombre,
-        plan: estudiante.plan_estudio?.numeroRm,
-      },
       gestion: {
         anio: gestion,
         periodo: periodoNumero,
@@ -865,10 +901,23 @@ export class ServicioPreinscripcion {
         fechaEmision: boleta.fechaEmision,
         estado: boleta.estado,
       } : null,
+      estudiante: {
+        id: estudiante.id,
+        nombre: `${estudiante.persona?.apellidoPaterno || ''} ${estudiante.persona?.apellidoMaterno || ''} ${estudiante.persona?.nombres || ''}`,
+        nombres: estudiante.persona?.nombres,
+        apellidoPaterno: estudiante.persona?.apellidoPaterno,
+        apellidoMaterno: estudiante.persona?.apellidoMaterno,
+        ci: estudiante.persona?.ci,
+        codigo: estudiante.codigoInscripcion,
+        carrera: estudiante.carrera?.nombre,
+        plan: estudiante.plan_estudio?.numeroRm,
+        fotoUrl: estudiante.persona?.fotoUrl,
+      },
       materias: inscripciones.map(inscripcion => ({
         id: inscripcion.id,
         codigo: inscripcion.materia?.codigo,
         nombre: inscripcion.materia?.nombre,
+        semestre: inscripcion.semestre,
         turno: inscripcion.grupo?.turno?.codigo,
         turnoNombre: inscripcion.grupo?.turno?.nombre,
         paralelo: inscripcion.grupo?.paralelo,
