@@ -145,3 +145,97 @@ select option {
   background-color: hsl(var(--gray-800, 222 30% 18%));
   color: hsl(var(--foreground));
 }
+
+/*
+ * Patrones de fondo sutiles (CSS puro + SVG en línea como Data URI).
+ * No se aplican por defecto: basta con añadir una clase a un contenedor
+ * para usarlo como "mancha" decorativa, sin tocar el resto del sitio.
+ *
+ * Variables ajustables (definidas arriba para claro y oscuro):
+ *   --bg-color        color base del contenedor
+ *   --pattern-color   tinta del patrón (sigue --primary del tema)
+ *   --pattern-opacity opacidad global del patrón (0.04 - 0.15)
+ *   --pattern-size    escala de repetición del patrón
+ */
+:root {
+  --bg-color: hsl(var(--background));
+  --pattern-color: hsl(var(--primary));
+  --pattern-opacity: 0.14;
+  --pattern-size: 64px;
+}
+
+.dark {
+  --bg-color: hsl(var(--background));
+  --pattern-color: hsl(var(--primary));
+  --pattern-opacity: 0.15;
+}
+
+/* Fuera de @layer para que Tailwind no las elimine mientras no se usen aún */
+.bg-tuercas,
+.bg-carbono,
+.bg-plano {
+  --patron-escala: var(--pattern-size);
+  --patron-factor: 1;
+  position: relative;
+  isolation: isolate;
+}
+
+.bg-tuercas::before,
+.bg-carbono::before,
+.bg-plano::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--pattern-color);
+  opacity: calc(var(--pattern-opacity) * var(--patron-factor));
+  -webkit-mask-image: var(--patron-mask);
+  mask-image: var(--patron-mask);
+  -webkit-mask-size: var(--patron-escala) var(--patron-escala);
+  mask-size: var(--patron-escala) var(--patron-escala);
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+}
+
+/* Tuercas hexagonales de contorno minimalista */
+.bg-tuercas {
+  --patron-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='64'%20height='64'%20viewBox='0%200%2064%2064'%20fill='none'%20stroke='black'%20stroke-width='1.8'%3E%3Cpath%20d='M50%2032%2041%2047.6%2023%2047.6%2014%2032%2023%2016.4%2041%2016.4Z'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='7'/%3E%3C/svg%3E");
+}
+
+/* Fibra de carbono sutil (ideal para secciones oscuras) */
+.bg-carbono {
+  --patron-factor: 1;
+  --patron-escala: calc(var(--pattern-size) / 4);
+  --patron-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='12'%20height='12'%20viewBox='0%200%2012%2012'%3E%3Cpath%20d='M0%200h6v6H0zM6%206h6v6H6z'%20fill='black'%20opacity='.65'/%3E%3Cpath%20d='M6%200h3L3%206H0zM9%206h3L6%2012H3z'%20fill='black'%20opacity='.35'/%3E%3C/svg%3E");
+}
+
+/* Plano técnico / blueprint: cuadrícula y cruces (ideal para secciones claras) */
+.bg-plano {
+  --patron-factor: 1;
+  --patron-escala: calc(var(--pattern-size) * 0.75);
+  --patron-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='48'%20height='48'%20viewBox='0%200%2048%2048'%20fill='none'%20stroke='black'%3E%3Cpath%20d='M0%200h48M0%200v48'%20stroke-width='1.3'/%3E%3Cpath%20d='M24%200v48M0%2024h48'%20stroke-width='.7'%20opacity='.6'/%3E%3Cpath%20d='M21%2024h6M24%2021v6'%20stroke-width='1.6'/%3E%3C/svg%3E");
+}
+
+/* Manchas suaves del color del tema, combinables con cualquier patrón */
+.bg-mancha {
+  background-image:
+    radial-gradient(circle at 15% 25%, hsl(var(--primary) / 0.10), transparent 55%),
+    radial-gradient(circle at 85% 75%, hsl(var(--primary) / 0.06), transparent 50%);
+}
+
+/*
+ * Sombreado claro -> oscuro para los encabezados de las páginas internas.
+ * Mismo tratamiento que el carrusel de inicio, en una sola clase reutilizable.
+ * Se apoya en ::after (último hijo) para quedar sobre la imagen y debajo
+ * del contenido, que lleva relative z-10.
+ */
+.banner-pagina::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(2 6 23 / 0.40), transparent 50%, rgb(2 6 23 / 0.40)),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.65), rgb(15 23 42 / 0.65) 55%, rgb(7 11 20 / 0.95));
+}

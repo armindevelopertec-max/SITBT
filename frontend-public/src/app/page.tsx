@@ -7,19 +7,24 @@ import { usarInstitucion } from '@/contextos/ContextoInstitucional';
 
 const imagenesHeroe = [
   {
-    url: '/instituto.jpeg',
+    url: '/images/banner-04.webp',
     titulo: 'Instituto Tecnológico Boliviana de Tecnología',
     subtitulo: 'Conectando Mentes, Impulsando el Progreso'
   },
   {
-    url: '/instituto.jpeg',
+    url: '/images/banner-04.webp',
     titulo: 'Formación Técnica con Calidad',
     subtitulo: 'Profesionales idóneos para el desarrollo regional y nacional'
   },
   {
-    url: '/instituto.jpeg',
+    url: '/images/banner-04.webp',
     titulo: 'Inscripciones Abiertas',
     subtitulo: 'Autotrónica y Mecánica Automotriz'
+  },
+  {
+    url: '/images/banner-04.webp',
+    titulo: 'Técnico Superior en Autotrónica y Mecánica Automotriz',
+    subtitulo: 'Formación práctica con estándares de excelencia'
   }
 ];
 
@@ -163,7 +168,6 @@ export default function HomePage() {
           </div>
         ))}
 
-
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex gap-2">
           {imagenesHeroe.map((_, indice) => (
             <button
@@ -178,7 +182,7 @@ export default function HomePage() {
       </section>
 
       {/* Acerca de */}
-      <section id="nosotros" data-section className="bg-background py-32">
+      <section id="nosotros" data-section className="bg-background bg-plano bg-mancha py-32">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16">
             <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-6">
@@ -203,7 +207,10 @@ export default function HomePage() {
             </div>
             <div className="relative">
               <img src="/instituto.jpeg" alt="Instituto Técnico de Bolivia" className="rounded-2xl object-cover w-full h-full" />
-              <div className="absolute -bottom-6 -left-6 bg-muted border border-border text-foreground p-6 rounded-xl">
+              {/* Sombreado degradado claro -> oscuro sobre la foto */}
+              <div className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-b from-white/45 via-slate-900/45 to-[#070B14]/90" />
+              <div className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-slate-950/25 via-transparent to-slate-950/25" />
+              <div className="absolute -bottom-6 -left-6 bg-muted border border-border text-foreground p-6 rounded-xl shadow-lg">
                 <div className="text-4xl font-bold text-primary">+3</div>
                 <div className="text-muted-foreground">Años</div>
               </div>
@@ -213,7 +220,7 @@ export default function HomePage() {
       </section>
 
       {/* Valores */}
-      <section id="valores" data-section className="bg-card py-24 border-y border-border">
+      <section id="valores" data-section className="bg-card bg-tuercas py-24 border-y border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">Nuestros Valores</h2>
@@ -268,7 +275,7 @@ export default function HomePage() {
       </section>
 
       {/* Metodología */}
-      <section id="metodologia" data-section className="bg-card py-24 border-y border-border">
+      <section id="metodologia" data-section className="bg-card bg-carbono py-24 border-y border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">Nuestra Metodología</h2>

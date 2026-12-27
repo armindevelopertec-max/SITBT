@@ -9,20 +9,20 @@ export default function ContactoPage() {
   return (
     <div>
       {/* Encabezado */}
-      <section className="relative h-56 sm:h-64 overflow-hidden bg-card">
-        <div className="absolute inset-0 opacity-30">
-          <img src="/instituto.jpeg" alt="" className="w-full h-full object-cover object-[center_28%]" />
+      <section className="relative h-56 sm:h-64 overflow-hidden bg-card banner-pagina">
+        <div className="absolute inset-0">
+          <img src="/images/banner-01.webp" alt="" className="w-full h-full object-cover object-[center_28%]" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground mb-3 sm:mb-4">Contáctanos</h1>
-            <p className="text-lg sm:text-xl text-primary">Estamos aquí para ayudarte</p>
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white mb-3 sm:mb-4 drop-shadow-lg">Contáctanos</h1>
+            <p className="text-lg sm:text-xl text-cyan-300 drop-shadow">Estamos aquí para ayudarte</p>
           </div>
         </div>
       </section>
 
       {/* Información de contacto */}
-      <section className="bg-background py-16 sm:py-24">
+      <section className="bg-background bg-plano py-16 sm:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4 sm:mb-6">Información de contacto</h2>
           <p className="text-muted-foreground mb-6 sm:mb-8 text-sm sm:text-base">

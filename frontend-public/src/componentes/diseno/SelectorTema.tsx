@@ -11,8 +11,8 @@ const opcionesTema = [
 ] as const;
 
 interface PropsSelectorTema {
-  /** 'panel' para el encabezado interno, 'publico' para el sitio institucional. */
-  variante?: 'panel' | 'publico';
+  /** 'panel' para el encabezado interno, 'publico' para el sitio institucional, 'oscuro' para barras oscuras. */
+  variante?: 'panel' | 'publico' | 'oscuro';
   className?: string;
 }
 
@@ -25,16 +25,20 @@ export function SelectorTema({ variante = 'panel', className }: PropsSelectorTem
 
   const contenedor = cn(
     'flex items-center rounded-lg border p-0.5',
-    variante === 'publico'
-      ? 'border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/50'
+    variante === 'oscuro'
+      ? 'border-white/15 bg-white/5'
       : 'border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/50',
     className
   );
 
   const activo = (esActivo: boolean) =>
     esActivo
-      ? 'bg-white text-primary shadow-sm dark:bg-gray-700 dark:text-primary-300'
-      : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200';
+      ? variante === 'oscuro'
+        ? 'bg-white/15 text-primary shadow-sm'
+        : 'bg-white text-primary shadow-sm dark:bg-gray-700 dark:text-primary-300'
+      : variante === 'oscuro'
+        ? 'text-slate-400 hover:text-white'
+        : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200';
 
   return (
     <div className={contenedor} role="group" aria-label="Tema de la interfaz">

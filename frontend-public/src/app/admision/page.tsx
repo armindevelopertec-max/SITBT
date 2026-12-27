@@ -54,14 +54,14 @@ export default function AdmisionPage() {
   return (
     <div>
       {/* Encabezado */}
-      <section className="relative h-64 sm:h-80 overflow-hidden bg-card">
-        <div className="absolute inset-0 opacity-30">
-          <img src="/instituto.jpeg" alt="Instituto Técnico de Bolivia" className="w-full h-full object-cover object-[center_28%]" />
+      <section className="relative h-64 sm:h-80 overflow-hidden bg-card banner-pagina">
+        <div className="absolute inset-0">
+          <img src="/images/banner-02.webp" alt="Instituto Técnico de Bolivia" className="w-full h-full object-cover object-[center_28%]" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground mb-3 sm:mb-4">Admisión 2026</h1>
-            <p className="text-lg sm:text-xl text-primary">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white mb-3 sm:mb-4 drop-shadow-lg">Admisión 2026</h1>
+            <p className="text-lg sm:text-xl text-cyan-300 drop-shadow">
               Convierte tu vocación en tu profesión
             </p>
           </div>
@@ -69,7 +69,7 @@ export default function AdmisionPage() {
       </section>
 
       {/* Proceso */}
-      <section className="bg-background py-16 sm:py-24 border-y border-border">
+      <section className="bg-background bg-plano bg-mancha py-16 sm:py-24 border-y border-border">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10 sm:mb-16">
             <span className="inline-block px-4 py-1.5 bg-primary/10 text-primary-800 dark:text-primary-200 text-sm font-medium rounded-full mb-4">
@@ -124,7 +124,7 @@ export default function AdmisionPage() {
       </section>
 
       {/* Requisitos y costos */}
-      <section className="bg-muted py-16 sm:py-24 border-y border-border">
+      <section className="bg-muted bg-tuercas py-16 sm:py-24 border-y border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid md:grid-cols-2 gap-8 sm:gap-12">
             <div>

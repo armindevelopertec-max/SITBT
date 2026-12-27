@@ -6,14 +6,14 @@ export default function PaginaCarreras() {
   return (
     <div className="bg-background">
       {/* Encabezado */}
-      <section className="relative h-64 sm:h-80 overflow-hidden bg-background">
-        <div className="absolute inset-0 opacity-30">
-          <img src="/instituto.jpeg" alt="" className="w-full h-full object-cover object-[center_28%]" />
+      <section className="relative h-64 sm:h-80 overflow-hidden bg-background banner-pagina">
+        <div className="absolute inset-0">
+          <img src="/images/banner-03.webp" alt="" className="w-full h-full object-cover object-[center_28%]" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground mb-3 sm:mb-4">Nuestras Carreras</h1>
-            <p className="text-lg sm:text-xl text-primary">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white mb-3 sm:mb-4 drop-shadow-lg">Nuestras Carreras</h1>
+            <p className="text-lg sm:text-xl text-cyan-300 drop-shadow">
               Programas técnicos superiores autorizados por el Ministerio de Educación
             </p>
           </div>
@@ -21,7 +21,7 @@ export default function PaginaCarreras() {
       </section>
 
       {/* Carreras */}
-      <section className="bg-background text-foreground py-16 sm:py-24">
+      <section className="bg-background bg-plano bg-mancha text-foreground py-16 sm:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="space-y-6 sm:space-y-8">
             {carreras.map((carrera) => {

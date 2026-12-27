@@ -17,22 +17,22 @@ export default function InstitutoPage() {
   return (
     <div>
       {/* Encabezado */}
-      <section className="relative h-72 sm:h-80 md:h-96 overflow-hidden bg-card">
-        <div className="absolute inset-0 opacity-30">
-          <img src="/instituto.jpeg" alt="" className="w-full h-full object-cover object-[center_28%]" />
+      <section className="relative h-72 sm:h-80 md:h-96 overflow-hidden bg-card banner-pagina">
+        <div className="absolute inset-0">
+          <img src="/images/banner-04.webp" alt="" className="w-full h-full object-cover object-[center_28%]" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold text-foreground mb-3 sm:mb-4">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-3 sm:mb-4 drop-shadow-lg">
               {institucion.nombre}
             </h1>
-            <p className="text-lg sm:text-xl text-primary">{institucion.lema}</p>
+            <p className="text-lg sm:text-xl text-cyan-300 drop-shadow">{institucion.lema}</p>
           </div>
         </div>
       </section>
 
       {/* Acerca de */}
-      <section className="bg-background py-16 sm:py-24">
+      <section className="bg-background bg-plano bg-mancha py-16 sm:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-8 lg:gap-16 items-center">
             <div>
@@ -48,7 +48,7 @@ export default function InstitutoPage() {
               </p>
             </div>
             <div className="relative">
-              <img src="/instituto.jpeg" alt="Instituto" className="rounded-2xl" />
+              <img src="/images/foto-instituto.webp" alt="Instituto" className="rounded-2xl object-cover w-full" />
             </div>
           </div>
         </div>
@@ -81,7 +81,7 @@ export default function InstitutoPage() {
       </section>
 
       {/* Valores */}
-      <section className="bg-background py-16 sm:py-24">
+      <section className="bg-background bg-tuercas py-16 sm:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10 sm:mb-16">
             <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4">Nuestros Valores</h2>

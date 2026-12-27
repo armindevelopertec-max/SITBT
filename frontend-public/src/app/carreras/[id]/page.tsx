@@ -43,18 +43,18 @@ export default function PaginaDetalleCarrera() {
 
   return (
     <div className="bg-background">
-      <section className="relative h-64 sm:h-80 overflow-hidden bg-gradient-to-br from-card via-muted to-background">
+      <section className="relative h-64 sm:h-80 overflow-hidden bg-gradient-to-br from-card via-muted to-background banner-pagina">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute -right-16 -top-16 w-72 h-72 rounded-full bg-primary blur-3xl" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-            <Link href="/carreras" className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary mb-4 sm:mb-6 text-sm sm:text-base">
+            <Link href="/carreras" className="inline-flex items-center gap-2 text-slate-200 hover:text-primary mb-4 sm:mb-6 text-sm sm:text-base">
               <ChevronLeft className="w-4 h-5" />
               Volver a carreras
             </Link>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground mb-3 sm:mb-4">{carrera.nombre}</h1>
-            <p className="text-lg sm:text-xl text-primary">{carrera.titulo}</p>
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white mb-3 sm:mb-4 drop-shadow-lg">{carrera.nombre}</h1>
+            <p className="text-lg sm:text-xl text-cyan-300 drop-shadow">{carrera.titulo}</p>
           </div>
         </div>
       </section>
@@ -96,7 +96,7 @@ export default function PaginaDetalleCarrera() {
         </div>
       </section>
 
-      <section className="bg-background py-10 sm:py-12">
+      <section className="bg-background bg-plano py-10 sm:py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
             <h2 className="text-xl sm:text-2xl font-bold text-foreground mb-4">Acerca de la carrera</h2>
@@ -106,7 +106,7 @@ export default function PaginaDetalleCarrera() {
       </section>
 
       {semestres.length > 0 && (
-        <section className="bg-card py-12 sm:py-16 border-t border-border">
+        <section className="bg-card bg-carbono py-12 sm:py-16 border-t border-border">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center mb-8 sm:mb-12">
               <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-3 sm:mb-4">Malla Curricular</h2>
