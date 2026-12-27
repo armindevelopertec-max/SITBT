@@ -11,6 +11,7 @@ import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { Rol } from '../../entidades/rol.entidad';
 import { CrearUsuarioDto } from './dto/crear-usuario.dto';
 import { ActualizarUsuarioDto } from './dto/actualizar-usuario.dto';
+import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 @Injectable()
 export class ServicioUsuarios {
@@ -19,6 +20,7 @@ export class ServicioUsuarios {
     private usuarioRepository: Repository<Usuario>,
     @InjectRepository(UsuarioRol)
     private usuarioRolRepository: Repository<UsuarioRol>,
+    private servicioSesiones: ServicioSesionesRedis,
   ) {}
 
   async crear(crearUsuarioDto: CrearUsuarioDto & { codigoRol?: string }): Promise<Usuario> {
@@ -118,19 +120,23 @@ export class ServicioUsuarios {
     }
 
     Object.assign(usuario, actualizarUsuarioDto);
-    return this.usuarioRepository.save(usuario as any) as any;
+    const guardado = (await this.usuarioRepository.save(usuario as any)) as any;
+    await this.servicioSesiones.invalidarUsuario(id);
+    return guardado;
   }
 
   async eliminar(id: number): Promise<void> {
     const usuario = await this.obtenerUno(id);
     usuario.estado = EstadoUsuario.INACTIVO;
     await this.usuarioRepository.save(usuario);
+    await this.servicioSesiones.revocarTodosDelUsuario(id);
   }
 
   async cambiarContrasena(id: number, nuevaContrasena: string): Promise<void> {
     const usuario = await this.obtenerUno(id);
     usuario.contrasenaHash = await bcrypt.hash(nuevaContrasena, 10);
     await this.usuarioRepository.save(usuario);
+    await this.servicioSesiones.revocarTodosDelUsuario(id);
   }
 
   async asignarRol(usuarioId: number, rolId: number): Promise<UsuarioRol> {
@@ -146,7 +152,11 @@ export class ServicioUsuarios {
       usuarioId: usuarioId,
       rolId: rolId,
     });
-    return this.usuarioRolRepository.save(usuarioRol as any) as any;
+    const guardado = (await this.usuarioRolRepository.save(
+      usuarioRol as any,
+    )) as any;
+    await this.servicioSesiones.invalidarUsuario(usuarioId);
+    return guardado;
   }
 
   async removerRol(usuarioId: number, rolId: number): Promise<void> {
@@ -174,6 +184,7 @@ export class ServicioUsuarios {
     });
     if (usuarioRol) {
       await this.usuarioRolRepository.remove(usuarioRol);
+      await this.servicioSesiones.invalidarUsuario(usuarioId);
     }
   }
 

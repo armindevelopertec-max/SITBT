@@ -326,7 +326,7 @@ start_dev() {
   # proceso 'npm' inmediato, no del subshell que se desvanece.
   bash -c "cd backend && \
     DB_HOST=localhost DB_PORT=5434 \
-    REDIS_HOST=localhost REDIS_PORT=6380 \
+    REDIS_HOST=localhost REDIS_PORT=6380 REDIS_PASSWORD= \
     MINIO_ENDPOINT=localhost MINIO_PORT=9010 \
     BACKEND_URL=http://localhost:4000 \
     npm run start:dev" &
@@ -366,7 +366,7 @@ trap_dev() {
   log "  Backend API:    ${C_CYAN}http://localhost:4000${C_RESET}"
   log "  Swagger:        ${C_CYAN}http://localhost:4000/api/documentacion${C_RESET}"
   log "  MinIO:          ${C_CYAN}http://localhost:9011${C_RESET}"
-  log "  pgAdmin:        ${C_CYAN}http://localhost:5050${C_RESET}"
+  log "  pgAdmin:        ${C_CYAN}http://localhost:${PGADMIN_PORT:-5051}${C_RESET}"
   if [[ $WITH_CADDY -eq 1 ]]; then
     log "  Caddy (80):     ${C_CYAN}http://localhost${C_RESET} (público) / ${C_CYAN}http://panel.localhost${C_RESET} (portal)"
   fi

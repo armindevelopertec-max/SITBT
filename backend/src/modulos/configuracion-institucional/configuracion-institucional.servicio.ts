@@ -4,17 +4,24 @@ import { Repository } from 'typeorm';
 import { ConfiguracionInstitucional } from '../../entidades/configuracion-institucional.entidad';
 import { CrearConfiguracionInstitucionalDto } from './dto/crear-configuracion-institucional.dto';
 import { ActualizarConfiguracionInstitucionalDto } from './dto/actualizar-configuracion-institucional.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const CLAVE_CONFIGURACION_PUBLICA = 'catalogo:configuracion-publica';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioConfiguracionInstitucional {
   constructor(
     @InjectRepository(ConfiguracionInstitucional)
     private repositorioConfiguracion: Repository<ConfiguracionInstitucional>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   async crear(crearDto: CrearConfiguracionInstitucionalDto): Promise<ConfiguracionInstitucional> {
     const configuracion = this.repositorioConfiguracion.create(crearDto);
-    return this.repositorioConfiguracion.save(configuracion);
+    const guardada = await this.repositorioConfiguracion.save(configuracion);
+    await this.cache.eliminar(CLAVE_CONFIGURACION_PUBLICA);
+    return guardada;
   }
 
   async obtenerTodos(): Promise<ConfiguracionInstitucional[]> {
@@ -42,7 +49,9 @@ export class ServicioConfiguracionInstitucional {
     }
 
     Object.assign(configuracion, actualizarDto);
-    return this.repositorioConfiguracion.save(configuracion);
+    const guardada = await this.repositorioConfiguracion.save(configuracion);
+    await this.cache.eliminar(CLAVE_CONFIGURACION_PUBLICA);
+    return guardada;
   }
 
   /**
@@ -64,25 +73,34 @@ export class ServicioConfiguracionInstitucional {
     }
 
     configuracion.logoUrl = logoUrl;
-    return this.repositorioConfiguracion.save(configuracion);
+    const guardada = await this.repositorioConfiguracion.save(configuracion);
+    await this.cache.eliminar(CLAVE_CONFIGURACION_PUBLICA);
+    return guardada;
   }
 
   async crearOActualizar(crearDto: CrearConfiguracionInstitucionalDto): Promise<ConfiguracionInstitucional> {
     const existente = await this.repositorioConfiguracion.findOne({ where: {} });
     if (existente) {
       Object.assign(existente, crearDto);
-      return this.repositorioConfiguracion.save(existente);
+      const guardada = await this.repositorioConfiguracion.save(existente);
+      await this.cache.eliminar(CLAVE_CONFIGURACION_PUBLICA);
+      return guardada;
     }
     return this.crear(crearDto);
   }
 
   async obtenerConfiguracionPublica(): Promise<Partial<ConfiguracionInstitucional>> {
+    const enCache = await this.cache.obtener<Partial<ConfiguracionInstitucional>>(
+      CLAVE_CONFIGURACION_PUBLICA,
+    );
+    if (enCache) return enCache;
+
     const configuracion = await this.repositorioConfiguracion.findOne({ where: {} });
 
     // Endpoint público: si todavía no hay configuración cargada, devolvemos
     // valores por defecto en lugar de un 404 (el frontend lo usa en cada página).
     if (!configuracion) {
-      return {
+      const valoresPorDefecto: Partial<ConfiguracionInstitucional> = {
         nombre: 'Instituto Tecnológico Boliviana de Tecnología',
         nombreCorto: 'SITBT',
         lema: '',
@@ -96,6 +114,12 @@ export class ServicioConfiguracionInstitucional {
         pais: 'Bolivia',
         descripcion: '',
       };
+      await this.cache.guardar(
+        CLAVE_CONFIGURACION_PUBLICA,
+        valoresPorDefecto,
+        TTL_CATALOGO_SEGUNDOS,
+      );
+      return valoresPorDefecto;
     }
 
     let urlLogo = configuracion.logoUrl;
@@ -105,7 +129,7 @@ export class ServicioConfiguracionInstitucional {
         urlLogo = `/api/almacenamiento/archivos/${coincidencia[1]}`;
       }
     }
-    return {
+    const publica: Partial<ConfiguracionInstitucional> = {
       nombre: configuracion.nombre,
       nombreCorto: configuracion.nombreCorto,
       lema: configuracion.lema,
@@ -119,5 +143,11 @@ export class ServicioConfiguracionInstitucional {
       pais: configuracion.pais,
       descripcion: configuracion.descripcion,
     };
+    await this.cache.guardar(
+      CLAVE_CONFIGURACION_PUBLICA,
+      publica,
+      TTL_CATALOGO_SEGUNDOS,
+    );
+    return publica;
   }
 }

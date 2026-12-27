@@ -7,6 +7,10 @@ import { Gestion } from '../../entidades/gestion.entidad';
 import { EstadoPeriodo } from '../../entidades/enumeraciones/estado-periodo.enumeracion';
 import { CrearPagoDto } from './dto/crear-pago.dto';
 import { ActualizarPagoDto } from './dto/actualizar-pago.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const CLAVE_CONCEPTOS_PAGO = 'catalogo:conceptos-pago';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioPagos {
@@ -17,13 +21,22 @@ export class ServicioPagos {
     private repositorioConcepto: Repository<ConceptoPago>,
     @InjectRepository(Gestion)
     private repositorioGestion: Repository<Gestion>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   async listarConceptos(): Promise<ConceptoPago[]> {
-    return this.repositorioConcepto.find({
+    const enCache = await this.cache.obtener<ConceptoPago[]>(CLAVE_CONCEPTOS_PAGO);
+    if (enCache) return enCache;
+    const conceptos = await this.repositorioConcepto.find({
       where: { estado: EstadoConceptoPago.ACTIVO },
       order: { nombre: 'ASC' },
     });
+    await this.cache.guardar(
+      CLAVE_CONCEPTOS_PAGO,
+      conceptos,
+      TTL_CATALOGO_SEGUNDOS,
+    );
+    return conceptos;
   }
 
   /**

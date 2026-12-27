@@ -4,12 +4,17 @@ import { Repository } from 'typeorm';
 import { Materia } from '../../entidades/materia.entidad';
 import { CrearMateriaDto } from './dto/crear-materia.dto';
 import { ActualizarMateriaDto } from './dto/actualizar-materia.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const CLAVE_MATERIAS = 'catalogo:materias';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioMaterias {
   constructor(
     @InjectRepository(Materia)
     private repositorioMateria: Repository<Materia>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   async crear(crearMateriaDto: CrearMateriaDto): Promise<Materia> {
@@ -20,7 +25,9 @@ export class ServicioMaterias {
       throw new ConflictException(`Materia con código ${crearMateriaDto.codigo} ya existe`);
     }
     const materia = this.repositorioMateria.create(crearMateriaDto);
-    return this.repositorioMateria.save(materia);
+    const guardada = await this.repositorioMateria.save(materia);
+    await this.cache.eliminar(CLAVE_MATERIAS);
+    return guardada;
   }
 
   async obtenerTodos(
@@ -38,9 +45,13 @@ export class ServicioMaterias {
   }
 
   async obtenerTodosMaterias(): Promise<Materia[]> {
-    return this.repositorioMateria.find({
+    const enCache = await this.cache.obtener<Materia[]>(CLAVE_MATERIAS);
+    if (enCache) return enCache;
+    const materias = await this.repositorioMateria.find({
       order: { nombre: 'ASC' },
     });
+    await this.cache.guardar(CLAVE_MATERIAS, materias, TTL_CATALOGO_SEGUNDOS);
+    return materias;
   }
 
   async obtenerUno(id: number): Promise<Materia> {
@@ -62,12 +73,15 @@ export class ServicioMaterias {
   async actualizar(id: number, actualizarMateriaDto: ActualizarMateriaDto): Promise<Materia> {
     const materia = await this.obtenerUno(id);
     Object.assign(materia, actualizarMateriaDto);
-    return this.repositorioMateria.save(materia);
+    const guardada = await this.repositorioMateria.save(materia);
+    await this.cache.eliminar(CLAVE_MATERIAS);
+    return guardada;
   }
 
   async eliminar(id: number): Promise<void> {
     const materia = await this.obtenerUno(id);
     await this.repositorioMateria.remove(materia);
+    await this.cache.eliminar(CLAVE_MATERIAS);
   }
 
   async buscar(consulta: string): Promise<Materia[]> {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ModuloRedis } from './modulos/redis/redis.modulo';
 import { ModuloAutenticacion } from './modulos/autenticacion/autenticacion.modulo';
 import { ModuloPersonas } from './modulos/personas/personas.modulo';
 import { ModuloEstudiantes } from './modulos/estudiantes/estudiantes.modulo';
@@ -36,6 +37,7 @@ import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
 
 @Module({
   imports: [
+    ModuloRedis,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',

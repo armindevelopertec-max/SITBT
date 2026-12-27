@@ -4,6 +4,7 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { AlmacenamientoThrottlerRedis } from '../redis/almacenamiento-throttler-redis';
 import { ControladorAutenticacion } from './autenticacion.controlador';
 import { AutenticacionServicio } from './autenticacion.servicio';
 import { EstrategiaJwt } from './estrategia-jwt';
@@ -18,7 +19,13 @@ import { Permiso } from '../../entidades/permiso.entidad';
   imports: [
     TypeOrmModule.forFeature([Usuario, Persona, UsuarioRol, Rol, Permiso]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
+    ThrottlerModule.forRootAsync({
+      inject: [AlmacenamientoThrottlerRedis],
+      useFactory: (almacenamiento: AlmacenamientoThrottlerRedis) => ({
+        throttlers: [{ ttl: 60_000, limit: 10 }],
+        storage: almacenamiento,
+      }),
+    }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (servicioConfiguracion: ConfigService) => {

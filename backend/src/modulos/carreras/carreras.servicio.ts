@@ -4,12 +4,17 @@ import { Repository } from 'typeorm';
 import { Carrera, EstadoCarrera } from '../../entidades/carrera.entidad';
 import { CrearCarreraDto } from './dto/crear-carrera.dto';
 import { ActualizarCarreraDto } from './dto/actualizar-carrera.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const CLAVE_CARRERAS_ACTIVAS = 'catalogo:carreras-activas';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioCarreras {
   constructor(
     @InjectRepository(Carrera)
     private repositorioCarrera: Repository<Carrera>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   async crear(crearCarreraDto: CrearCarreraDto): Promise<Carrera> {
@@ -20,7 +25,9 @@ export class ServicioCarreras {
       throw new ConflictException(`Carrera con código ${crearCarreraDto.codigo} ya existe`);
     }
     const carrera = this.repositorioCarrera.create(crearCarreraDto);
-    return this.repositorioCarrera.save(carrera);
+    const guardada = await this.repositorioCarrera.save(carrera);
+    await this.cache.eliminar(CLAVE_CARRERAS_ACTIVAS);
+    return guardada;
   }
 
   async obtenerTodos(
@@ -62,19 +69,26 @@ export class ServicioCarreras {
   async actualizar(id: number, actualizarCarreraDto: ActualizarCarreraDto): Promise<Carrera> {
     const carrera = await this.obtenerUno(id);
     Object.assign(carrera, actualizarCarreraDto);
-    return this.repositorioCarrera.save(carrera);
+    const guardada = await this.repositorioCarrera.save(carrera);
+    await this.cache.eliminar(CLAVE_CARRERAS_ACTIVAS);
+    return guardada;
   }
 
   async eliminar(id: number): Promise<void> {
     const carrera = await this.obtenerUno(id);
     await this.repositorioCarrera.remove(carrera);
+    await this.cache.eliminar(CLAVE_CARRERAS_ACTIVAS);
   }
 
   async obtenerActivos(): Promise<Carrera[]> {
-    return this.repositorioCarrera.find({
+    const enCache = await this.cache.obtener<Carrera[]>(CLAVE_CARRERAS_ACTIVAS);
+    if (enCache) return enCache;
+    const activas = await this.repositorioCarrera.find({
       where: { estado: EstadoCarrera.ACTIVO },
       order: { nombre: 'ASC' },
     });
+    await this.cache.guardar(CLAVE_CARRERAS_ACTIVAS, activas, TTL_CATALOGO_SEGUNDOS);
+    return activas;
   }
 
   async buscarPorArea(area: string): Promise<Carrera[]> {

@@ -19,6 +19,7 @@ import { Personal, EstadoPersonal } from '../../entidades/personal.entidad';
 import { MarcarAsistenciaDto } from './dto/marcar-asistencia.dto';
 import { CrearHuellaDto } from './dto/crear-huella.dto';
 import { ActualizarHuellaDto } from './dto/actualizar-huella.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
 
 export interface EstadoPersonalHoy {
   personalId: number;
@@ -47,6 +48,7 @@ export class ServicioAsistencias {
     private repositorioMarcacion: Repository<MarcacionPersonal>,
     @InjectRepository(Personal)
     private repositorioPersonal: Repository<Personal>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   // ------------------------------------------------------------------
@@ -55,6 +57,28 @@ export class ServicioAsistencias {
 
   /** Registra una marcación (biométrica o manual). Alterna entrada/salida si no se fuerza el tipo. */
   async marcar(dto: MarcarAsistenciaDto) {
+    const claveBloqueo = dto.codigoBiometrico
+      ? `lock:marcacion:bio:${dto.codigoBiometrico}`
+      : dto.personalId
+        ? `lock:marcacion:personal:${dto.personalId}`
+        : null;
+
+    if (!claveBloqueo) {
+      return this.marcarInterno(dto);
+    }
+
+    return this.cache.conBloqueo(
+      claveBloqueo,
+      5000,
+      () => this.marcarInterno(dto),
+      () =>
+        new ConflictException(
+          'La marcación ya se está procesando. Espere un momento e intente nuevamente.',
+        ),
+    );
+  }
+
+  private async marcarInterno(dto: MarcarAsistenciaDto) {
     let personalId = dto.personalId;
     let huella: HuellaPersonal | null = null;
 

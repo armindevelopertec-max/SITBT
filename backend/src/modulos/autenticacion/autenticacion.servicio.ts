@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -8,6 +9,7 @@ import { Persona } from '../../entidades/persona.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { EstadoRol, Rol } from '../../entidades/rol.entidad';
 import { EstadoPermiso, Permiso } from '../../entidades/permiso.entidad';
+import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 @Injectable()
 export class AutenticacionServicio {
@@ -23,6 +25,7 @@ export class AutenticacionServicio {
     @InjectRepository(Permiso)
     private repositorioPermiso: Repository<Permiso>,
     private servicioJwt: JwtService,
+    private servicioSesiones: ServicioSesionesRedis,
   ) {}
 
   async registrar(datos: {
@@ -110,8 +113,13 @@ export class AutenticacionServicio {
       roles: roles.map((usuarioRol) => usuarioRol.rol.codigo),
     };
 
+    const tokenAcceso = this.servicioJwt.sign(cargaUtil, {
+      jwtid: randomUUID(),
+    });
+    await this.servicioSesiones.registrarToken(tokenAcceso, usuario.id);
+
     return {
-      tokenAcceso: this.servicioJwt.sign(cargaUtil),
+      tokenAcceso,
       usuario: {
         id: usuario.id,
         nombreUsuario: usuario.nombreUsuario as any,
@@ -227,5 +235,7 @@ export class AutenticacionServicio {
 
     usuario.contrasenaHash = await bcrypt.hash(nuevaContrasena, 10);
     await this.repositorioUsuario.save(usuario);
+    // Las sesiones abiertas de este usuario dejan de ser válidas.
+    await this.servicioSesiones.revocarTodosDelUsuario(usuarioId);
   }
 }

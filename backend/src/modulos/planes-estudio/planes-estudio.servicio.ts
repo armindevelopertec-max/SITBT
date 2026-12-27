@@ -18,6 +18,10 @@ import { Materia } from '../../entidades/materia.entidad';
 import { CrearPlanEstudioDto } from './dto/crear-plan-estudio.dto';
 import { ActualizarPlanEstudioDto } from './dto/actualizar-plan-estudio.dto';
 import { NuevaVersionPlanEstudioDto } from './dto/nueva-version-plan-estudio.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const PREFIJO_PLAN_PUBLICO = 'catalogo:plan-publico:';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioPlanesEstudio {
@@ -29,7 +33,12 @@ export class ServicioPlanesEstudio {
     @InjectRepository(Materia)
     private repositorioMateria: Repository<Materia>,
     private readonly fuenteDatos: DataSource,
+    private cache: ServicioCacheRedis,
   ) {}
+
+  private async invalidarPlanesPublicos(): Promise<void> {
+    await this.cache.invalidarPrefijo(PREFIJO_PLAN_PUBLICO);
+  }
 
   async crear(crearPlanEstudioDto: CrearPlanEstudioDto): Promise<PlanEstudio> {
     const ejecutor = this.fuenteDatos.createQueryRunner();
@@ -66,7 +75,9 @@ export class ServicioPlanesEstudio {
 
       const guardado = await ejecutor.manager.save(planEstudio);
       await ejecutor.commitTransaction();
-      return this.obtenerUno(guardado.id);
+      const creado = await this.obtenerUno(guardado.id);
+      await this.invalidarPlanesPublicos();
+      return creado;
     } catch (error) {
       await ejecutor.rollbackTransaction();
       throw error;
@@ -126,7 +137,9 @@ export class ServicioPlanesEstudio {
       }
 
       await ejecutor.commitTransaction();
-      return this.obtenerUno(guardada.id);
+      const nuevaVersion = await this.obtenerUno(guardada.id);
+      await this.invalidarPlanesPublicos();
+      return nuevaVersion;
     } catch (error) {
       await ejecutor.rollbackTransaction();
       throw error;
@@ -257,7 +270,9 @@ export class ServicioPlanesEstudio {
 
       await ejecutor.manager.save(planEstudio);
       await ejecutor.commitTransaction();
-      return this.obtenerUno(planEstudio.id);
+      const actualizado = await this.obtenerUno(planEstudio.id);
+      await this.invalidarPlanesPublicos();
+      return actualizado;
     } catch (error) {
       await ejecutor.rollbackTransaction();
       throw error;
@@ -297,6 +312,7 @@ export class ServicioPlanesEstudio {
       await manager.delete(MateriaPlan, { planEstudioId: id });
       await manager.remove(planEstudio);
     });
+    await this.invalidarPlanesPublicos();
   }
 
   async buscarPorCarrera(carreraId: number): Promise<PlanEstudio[]> {
@@ -328,11 +344,17 @@ export class ServicioPlanesEstudio {
    * en un formato apto para el sitio público (sin datos internos).
    */
   async buscarPublicoPorCarrera(carreraId: number): Promise<{ plan: PlanEstudio | null; materias: any[] }> {
+    const clave = `${PREFIJO_PLAN_PUBLICO}${carreraId}`;
+    const enCache = await this.cache.obtener<{ plan: PlanEstudio | null; materias: any[] }>(clave);
+    if (enCache) return enCache;
+
     const planes = await this.buscarActualPorCarrera(carreraId);
     const plan = planes.length > 0 ? planes[0] : null;
 
     if (!plan) {
-      return { plan: null, materias: [] };
+      const vacio = { plan: null, materias: [] };
+      await this.cache.guardar(clave, vacio, TTL_CATALOGO_SEGUNDOS);
+      return vacio;
     }
 
     const registros = await this.obtenerMaterias(plan.id);
@@ -347,7 +369,9 @@ export class ServicioPlanesEstudio {
         : null,
     }));
 
-    return { plan, materias };
+    const resultado = { plan, materias };
+    await this.cache.guardar(clave, resultado, TTL_CATALOGO_SEGUNDOS);
+    return resultado;
   }
 
   async agregarMateria(planId: number, materiaId: number, semestre: number, horasSemanales: number, prerrequisitoId?: number): Promise<MateriaPlan> {
@@ -373,7 +397,9 @@ export class ServicioPlanesEstudio {
       horasSemanales,
       prerrequisitoId: prerrequisitoId ?? null,
     });
-    return this.repositorioMateriaPlan.save(materiaPlan);
+    const guardada = await this.repositorioMateriaPlan.save(materiaPlan);
+    await this.invalidarPlanesPublicos();
+    return guardada;
   }
 
   /**
@@ -433,6 +459,7 @@ export class ServicioPlanesEstudio {
     }
 
     await this.repositorioMateriaPlan.remove(materiaPlan);
+    await this.invalidarPlanesPublicos();
   }
 
   async actualizarMateria(materiaPlanId: number, semestre: number, horasSemanales: number, prerrequisitoId?: number): Promise<MateriaPlan> {
@@ -454,7 +481,9 @@ export class ServicioPlanesEstudio {
     materiaPlan.semestre = semestre;
     materiaPlan.horasSemanales = horasSemanales;
     materiaPlan.prerrequisitoId = prerrequisitoId ?? null;
-    return this.repositorioMateriaPlan.save(materiaPlan);
+    const guardada = await this.repositorioMateriaPlan.save(materiaPlan);
+    await this.invalidarPlanesPublicos();
+    return guardada;
   }
 
   async obtenerMaterias(planId: number): Promise<any[]> {

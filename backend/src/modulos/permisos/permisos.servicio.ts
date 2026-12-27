@@ -9,6 +9,7 @@ import { AccionPermiso, EstadoPermiso, Permiso } from '../../entidades/permiso.e
 import { Rol } from '../../entidades/rol.entidad';
 import { ActualizarPermisosDto } from './dto/actualizar-permisos.dto';
 import { CATALOGO_PERMISOS, ModuloPermiso } from './catalogo-permisos';
+import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 @Injectable()
 export class ServicioPermisos {
@@ -17,6 +18,7 @@ export class ServicioPermisos {
     private repositorioPermiso: Repository<Permiso>,
     @InjectRepository(Rol)
     private repositorioRol: Repository<Rol>,
+    private servicioSesiones: ServicioSesionesRedis,
   ) {}
 
   obtenerCatalogo(): ModuloPermiso[] {
@@ -90,6 +92,7 @@ export class ServicioPermisos {
       }
     });
 
+    await this.servicioSesiones.invalidarTodas();
     return this.obtenerPorRol(rolId);
   }
 

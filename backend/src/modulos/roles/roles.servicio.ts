@@ -7,6 +7,7 @@ import { Permiso } from '../../entidades/permiso.entidad';
 import { Personal } from '../../entidades/personal.entidad';
 import { CrearRolDto } from './dto/crear-rol.dto';
 import { ActualizarRolDto } from './dto/actualizar-rol.dto';
+import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 @Injectable()
 export class ServicioRoles {
@@ -15,6 +16,7 @@ export class ServicioRoles {
     private repositorioRol: Repository<Rol>,
     @InjectRepository(Personal)
     private repositorioPersonal: Repository<Personal>,
+    private servicioSesiones: ServicioSesionesRedis,
   ) {}
 
   async crear(crearRolDto: CrearRolDto): Promise<Rol> {
@@ -77,7 +79,9 @@ export class ServicioRoles {
     }
 
     Object.assign(rol, actualizarRolDto);
-    return this.repositorioRol.save(rol);
+    const guardado = await this.repositorioRol.save(rol);
+    await this.servicioSesiones.invalidarTodas();
+    return guardado;
   }
 
   async eliminar(id: number): Promise<void> {
@@ -115,6 +119,7 @@ export class ServicioRoles {
       .delete({ rolId: id });
 
     await this.repositorioRol.remove(rol);
+    await this.servicioSesiones.invalidarTodas();
   }
 
   async obtenerActivos(): Promise<Rol[]> {

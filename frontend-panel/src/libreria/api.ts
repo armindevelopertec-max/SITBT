@@ -26,10 +26,9 @@ api.interceptors.response.use(
     const esIntentoDeLogin = String(error.config?.url ?? '').includes(
       '/autenticacion/iniciar-sesion'
     );
-
     if (error.response?.status === 401 && !esIntentoDeLogin) {
       usarAlmacenAutenticacion.getState().cerrarSesion();
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/acceder') {
         window.location.href = '/acceder';
       }
     }

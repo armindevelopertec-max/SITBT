@@ -28,12 +28,13 @@ export function normalizarUsuario(usuarioApi: any): Usuario {
 
 export const usarAlmacenAutenticacion = create<EstadoAutenticacion>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       usuario: null,
       tokenAcceso: null,
       estaAutenticado: false,
       cargando: false,
       _hidratado: false,
+      verificandoSesion: true,
 
       establecerHidratado: (estado: boolean) => {
         set({ _hidratado: estado });
@@ -55,6 +56,7 @@ export const usarAlmacenAutenticacion = create<EstadoAutenticacion>()(
             tokenAcceso: null,
             estaAutenticado: true,
             cargando: false,
+            verificandoSesion: false,
           });
         } catch (error) {
           set({ cargando: false });
@@ -73,34 +75,64 @@ export const usarAlmacenAutenticacion = create<EstadoAutenticacion>()(
           tokenAcceso: null,
           estaAutenticado: false,
           cargando: false,
+          verificandoSesion: false,
         });
       },
 
       establecerUsuario: (usuario: Usuario) => {
-        set({ usuario });
+        set({ usuario, estaAutenticado: true, verificandoSesion: false });
+      },
+
+      verificarSesion: async () => {
+        if (get().cargando) return;
+        set({ verificandoSesion: true });
+        try {
+          const respuesta = await api.get('/autenticacion/perfil');
+          set({
+            usuario: normalizarUsuario(respuesta.data),
+            tokenAcceso: null,
+            estaAutenticado: true,
+            verificandoSesion: false,
+          });
+        } catch {
+          // Si la cookie no es válida (o fue revocada), se limpia el estado local.
+          set({
+            usuario: null,
+            tokenAcceso: null,
+            estaAutenticado: false,
+            verificandoSesion: false,
+          });
+        }
       },
     }),
     {
       name: 'almacen-autenticacion',
-      version: 4,
-      // No persistir el token: la sesión vive en una cookie httpOnly.
+      version: 5,
+      // No persistir el token ni el estado de autenticación: la sesión real
+      // vive en la cookie httpOnly y se confirma con /autenticacion/perfil.
       partialize: (estado) => ({
         usuario: estado.usuario,
-        estaAutenticado: estado.estaAutenticado,
       }),
       migrate: (estadoPersistido: any) => ({
         ...estadoPersistido,
         tokenAcceso: null,
+        estaAutenticado: false,
+        verificandoSesion: true,
       }),
       merge: (estadoPersistido: any, estadoActual) => {
         const estado = { ...estadoActual, ...estadoPersistido, tokenAcceso: null };
         if (estado.usuario) {
           estado.usuario = normalizarUsuario(estado.usuario);
         }
+        // Nunca confiar en la sesión persistida: se confirma contra el backend.
+        estado.estaAutenticado = false;
+        estado.verificandoSesion = true;
         return estado;
       },
       onRehydrateStorage: () => (estado) => {
         estado?.establecerHidratado(true);
+        // Confirma la cookie httpOnly con el backend antes de dar acceso.
+        void estado?.verificarSesion();
       },
     }
   )

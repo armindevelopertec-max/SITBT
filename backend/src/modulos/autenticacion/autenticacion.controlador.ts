@@ -16,8 +16,10 @@ import { GuardaRoles } from './guarda-roles';
 import { IniciarSesionDto } from './dto/iniciar-sesion.dto';
 import {
   NOMBRE_COOKIE_SESION,
+  extraerTokenDeCookie,
   opcionesCookieSesion,
 } from './cookie-sesion';
+import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 /** Petición que ya pasó por GuardaJwt. */
 interface PeticionAutenticada extends Request {
@@ -27,7 +29,10 @@ interface PeticionAutenticada extends Request {
 @ApiTags('Autenticacion')
 @Controller('autenticacion')
 export class ControladorAutenticacion {
-  constructor(private autenticacionServicio: AutenticacionServicio) {}
+  constructor(
+    private autenticacionServicio: AutenticacionServicio,
+    private servicioSesiones: ServicioSesionesRedis,
+  ) {}
 
   @Post('iniciar-sesion')
   @UseGuards(ThrottlerGuard)
@@ -71,7 +76,19 @@ export class ControladorAutenticacion {
   }
 
   @Post('cerrar-sesion')
-  cerrarSesion(@Res({ passthrough: true }) respuesta: Response) {
+  async cerrarSesion(
+    @Req() peticion: Request,
+    @Res({ passthrough: true }) respuesta: Response,
+  ) {
+    const autorizacion = peticion.headers.authorization;
+    const token =
+      extraerTokenDeCookie(peticion) ??
+      (autorizacion?.startsWith('Bearer ')
+        ? autorizacion.slice(7).trim()
+        : null);
+    if (token) {
+      await this.servicioSesiones.revocarToken(token);
+    }
     respuesta.clearCookie(NOMBRE_COOKIE_SESION, { path: '/' });
     return { mensaje: 'Sesión cerrada' };
   }

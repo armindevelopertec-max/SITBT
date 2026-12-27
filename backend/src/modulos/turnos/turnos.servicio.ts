@@ -4,12 +4,17 @@ import { Repository } from 'typeorm';
 import { Turno } from '../../entidades/turno.entidad';
 import { CrearTurnoDto } from './dto/crear-turno.dto';
 import { ActualizarTurnoDto } from './dto/actualizar-turno.dto';
+import { ServicioCacheRedis } from '../redis/servicio-cache-redis';
+
+const CLAVE_TURNOS = 'catalogo:turnos';
+const TTL_CATALOGO_SEGUNDOS = 300;
 
 @Injectable()
 export class ServicioTurnos {
   constructor(
     @InjectRepository(Turno)
     private repositorioTurno: Repository<Turno>,
+    private cache: ServicioCacheRedis,
   ) {}
 
   async crear(crearTurnoDto: CrearTurnoDto): Promise<Turno> {
@@ -25,7 +30,9 @@ export class ServicioTurnos {
       horaInicio: crearTurnoDto.horaInicio,
       horaFin: crearTurnoDto.horaFin,
     });
-    return this.repositorioTurno.save(turno);
+    const guardado = await this.repositorioTurno.save(turno);
+    await this.cache.eliminar(CLAVE_TURNOS);
+    return guardado;
   }
 
   async obtenerTodos(
@@ -61,17 +68,24 @@ export class ServicioTurnos {
   async actualizar(id: number, actualizarTurnoDto: ActualizarTurnoDto): Promise<Turno> {
     const turno = await this.obtenerUno(id);
     Object.assign(turno, actualizarTurnoDto);
-    return this.repositorioTurno.save(turno);
+    const guardado = await this.repositorioTurno.save(turno);
+    await this.cache.eliminar(CLAVE_TURNOS);
+    return guardado;
   }
 
   async eliminar(id: number): Promise<void> {
     const turno = await this.obtenerUno(id);
     await this.repositorioTurno.remove(turno);
+    await this.cache.eliminar(CLAVE_TURNOS);
   }
 
   async obtenerTodosTurnos(): Promise<Turno[]> {
-    return this.repositorioTurno.find({
+    const enCache = await this.cache.obtener<Turno[]>(CLAVE_TURNOS);
+    if (enCache) return enCache;
+    const turnos = await this.repositorioTurno.find({
       order: { horaInicio: 'ASC' },
     });
+    await this.cache.guardar(CLAVE_TURNOS, turnos, TTL_CATALOGO_SEGUNDOS);
+    return turnos;
   }
 }

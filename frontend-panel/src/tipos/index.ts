@@ -475,10 +475,12 @@ export interface EstadoAutenticacion {
   estaAutenticado: boolean;
   cargando: boolean;
   _hidratado: boolean;
+  verificandoSesion: boolean;
   establecerHidratado: (estado: boolean) => void;
   iniciarSesion: (nombreUsuario: string, contrasena: string) => Promise<void>;
   cerrarSesion: () => void;
   establecerUsuario: (usuario: Usuario) => void;
+  verificarSesion: () => Promise<void>;
 }
 
 export interface ElementoMenu {

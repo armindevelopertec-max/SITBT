@@ -17,6 +17,9 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: 3006,
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6382,
+        REDIS_PASSWORD: '',
       },
     },
     {
