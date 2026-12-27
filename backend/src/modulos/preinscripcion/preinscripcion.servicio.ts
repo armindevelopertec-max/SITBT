@@ -4,6 +4,8 @@ import { Repository, In, DataSource } from 'typeorm';
 import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
 import { Pago, EstadoPago } from '../../entidades/pago.entidad';
 import { ConceptoPago, TipoConceptoPago, EstadoConceptoPago } from '../../entidades/concepto-pago.entidad';
+import { CargoEstudiante, EstadoCargoEstudiante, TipoCargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
+import { AbonoCargo, EstadoAbonoCargo, MetodoPagoAbono } from '../../entidades/abono-cargo.entidad';
 import { Inscripcion, EstadoInscripcion } from '../../entidades/inscripcion.entidad';
 import { MateriaPlan } from '../../entidades/materia-plan.entidad';
 import { Materia } from '../../entidades/materia.entidad';
@@ -40,6 +42,10 @@ export class ServicioPreinscripcion {
     private repositorioPago: Repository<Pago>,
     @InjectRepository(ConceptoPago)
     private repositorioConcepto: Repository<ConceptoPago>,
+    @InjectRepository(CargoEstudiante)
+    private repositorioCargo: Repository<CargoEstudiante>,
+    @InjectRepository(AbonoCargo)
+    private repositorioAbono: Repository<AbonoCargo>,
     @InjectRepository(Inscripcion)
     private repositorioInscripcion: Repository<Inscripcion>,
     @InjectRepository(MateriaPlan)
@@ -96,14 +102,17 @@ export class ServicioPreinscripcion {
     }
 
     const esEstudianteNuevo = estudiante.gestionAdmision === dto.gestion;
-    const pagos = await this.repositorioPago.find({
-      where: {
-        estudianteId: dto.estudianteId,
-        gestion: dto.gestion,
-        estado: EstadoPago.PAGADO,
-      },
-      relations: ['concepto'],
-    });
+
+    // Fuente nueva (oficial): cargos/abonos. Fuente legacy: tabla pagos.
+    const [pagos, cargosPagados] = await Promise.all([
+      this.repositorioPago.find({
+        where: { estudianteId: dto.estudianteId, gestion: dto.gestion, estado: EstadoPago.PAGADO },
+        relations: ['concepto'],
+      }),
+      this.repositorioCargo.find({
+        where: { estudianteId: dto.estudianteId, gestion: dto.gestion, estado: EstadoCargoEstudiante.PAGADO },
+      }),
+    ]);
 
     const conceptos = await this.repositorioConcepto.find({
       where: { estado: EstadoConceptoPago.ACTIVO },
@@ -113,7 +122,6 @@ export class ServicioPreinscripcion {
     const pagosFaltantes: ResultadoVerificarPagos['pagosFaltantes'] = [];
 
     for (const pago of pagos) {
-      // Un pago semestral solo cuenta si corresponde al período solicitado.
       if (
         pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL &&
         !this.pagoCubrePeriodo(pago, periodoNumero)
@@ -128,8 +136,23 @@ export class ServicioPreinscripcion {
       });
     }
 
+    // Cargos pagados (modelo nuevo) cuentan como pagos realizados.
+    for (const cargo of cargosPagados) {
+      if (cargo.tipo === TipoCargoEstudiante.MENSUALIDAD && !this.cargoCubrePeriodo(cargo, periodoNumero)) {
+        continue;
+      }
+      pagosRealizados.push({
+        tipo: cargo.tipo === TipoCargoEstudiante.MATRICULA ? TipoConceptoPago.UNICO : cargo.tipo === TipoCargoEstudiante.MENSUALIDAD ? TipoConceptoPago.SEMESTRAL : cargo.tipo.toLowerCase(),
+        concepto: cargo.concepto,
+        monto: Number(cargo.montoNeto),
+        fechaPago: cargo.actualizadoEn,
+      });
+    }
+
     if (esEstudianteNuevo) {
-      const tieneUnico = pagos.some(pago => pago.concepto?.tipo === TipoConceptoPago.UNICO);
+      const tieneUnico =
+        pagos.some(pago => pago.concepto?.tipo === TipoConceptoPago.UNICO) ||
+        cargosPagados.some(cargo => cargo.tipo === TipoCargoEstudiante.MATRICULA);
       if (!tieneUnico) {
         const conceptoUnico = conceptos.find(concepto => concepto.tipo === TipoConceptoPago.UNICO);
         if (conceptoUnico) {
@@ -142,11 +165,9 @@ export class ServicioPreinscripcion {
       }
     }
 
-    const tieneSemestral = pagos.some(
-      (pago) =>
-        pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL &&
-        this.pagoCubrePeriodo(pago, periodoNumero),
-    );
+    const tieneSemestral =
+      pagos.some((pago) => pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL && this.pagoCubrePeriodo(pago, periodoNumero)) ||
+      cargosPagados.some((cargo) => cargo.tipo === TipoCargoEstudiante.MENSUALIDAD && this.cargoCubrePeriodo(cargo, periodoNumero));
 
     if (!tieneSemestral) {
       const conceptoSemestral =
@@ -479,11 +500,8 @@ export class ServicioPreinscripcion {
   /**
    * Registra los pagos pendientes del estudiante para el período indicado.
    *
-   * Se usa al confirmar la preinscripción: así el estudiante queda con la
-   * matrícula y la matrícula semestral pagadas y no hay que registrarlas por
-   * separado en la pantalla de Pagos.
-   *
-   * Devuelve los pagos registrados (los que faltaban).
+   * Modelo oficial: crea un CARGO y su ABONO (cobranza) en un solo paso.
+   * Así el estudiante queda al día y el registro aparece en Cobranzas.
    */
   async registrarPagosPendientes(
     estudianteId: number,
@@ -510,8 +528,6 @@ export class ServicioPreinscripcion {
     for (const faltante of verificador.pagosFaltantes) {
       const tipo = faltante.tipo as TipoConceptoPago;
 
-      // Para el concepto semestral se busca el que corresponda al período; si
-      // no hay uno específico, se usa el semestral genérico.
       const concepto =
         conceptos.find((c) => c.tipo === tipo && this.nombreCubrePeriodo(c.nombre, periodo)) ||
         conceptos.find((c) => c.tipo === tipo);
@@ -521,18 +537,37 @@ export class ServicioPreinscripcion {
       }
 
       const monto = Number(concepto.montoPredeterminado);
+      const tipoCargo = tipo === TipoConceptoPago.UNICO ? TipoCargoEstudiante.MATRICULA : TipoCargoEstudiante.MENSUALIDAD;
 
-      await this.repositorioPago.save(
-        this.repositorioPago.create({
+      const cargo = await this.repositorioCargo.save(
+        this.repositorioCargo.create({
           estudianteId,
-          conceptoId: concepto.id,
           gestion,
-          periodo,
-          monto,
+          periodoCodigo: periodo,
+          concepto: concepto.nombre,
+          tipo: tipoCargo,
+          descripcion: 'Generado automáticamente en preinscripción',
+          montoOriginal: monto.toFixed(2),
+          descuento: '0.00',
+          montoNeto: monto.toFixed(2),
+          montoPagado: monto.toFixed(2),
+          saldo: '0.00',
+          moneda: 'BOB',
+          estado: EstadoCargoEstudiante.PAGADO,
+          creadoPor: recibidoPor,
+        } as any),
+      );
+
+      await this.repositorioAbono.save(
+        this.repositorioAbono.create({
+          cargoId: (cargo as any).id,
+          estudianteId,
+          monto: monto.toFixed(2),
+          metodoPago: MetodoPagoAbono.EFECTIVO,
+          referenciaPago: 'PREINSCRIPCION',
           fechaPago: new Date(),
-          metodoPago: 'efectivo' as any,
-          estado: EstadoPago.PAGADO,
-          recibidoPor,
+          estado: EstadoAbonoCargo.REGISTRADO,
+          registradoPor: recibidoPor,
         } as any),
       );
 
@@ -926,6 +961,11 @@ export class ServicioPreinscripcion {
       })),
       totalMaterias: inscripciones.length,
     };
+  }
+
+  private cargoCubrePeriodo(cargo: CargoEstudiante, periodoNumero: string): boolean {
+    if (cargo.periodoCodigo) return cargo.periodoCodigo.toUpperCase() === periodoNumero.toUpperCase();
+    return this.nombreCubrePeriodo(cargo.concepto, periodoNumero);
   }
 
   private nombreCubrePeriodo(nombre: string | undefined, periodoNumero: string): boolean {

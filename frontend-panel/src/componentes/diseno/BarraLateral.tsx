@@ -7,7 +7,7 @@ import { cn } from '@/libreria/utilidades';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { usarConfiguracionInstitucional } from '@/ganchos/usarConfiguracionInstitucional';
 import { nombreCompletoUsuario } from '@/libreria/autenticacion';
-import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, FileBadge, Fingerprint, LogOut, FileSignature } from 'lucide-react';
+import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, FileBadge, Fingerprint, LogOut, FileSignature, Wallet } from 'lucide-react';
 import { AvatarUsuario } from './AvatarUsuario';
 
 interface ElementoMenu {
@@ -60,10 +60,11 @@ const seccionesMenu: SeccionMenu[] = [
         modulo: 'preinscripcion',
       },
       {
-        titulo: 'Pagos',
-        href: '/pagos',
-        icono: <CreditCard className="w-5 h-5" />,
-        modulo: 'pagos',
+        titulo: 'Cobranzas',
+        href: '/cobranzas',
+        icono: <Wallet className="w-5 h-5" />,
+        modulo: 'finanzas',
+        sinPermiso: true,
       },
     ],
   },

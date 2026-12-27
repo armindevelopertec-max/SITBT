@@ -1,0 +1,566 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import {
+  CargoEstudiante,
+  EstadoCargoEstudiante,
+} from '../../entidades/cargo-estudiante.entidad';
+import { AbonoCargo, EstadoAbonoCargo } from '../../entidades/abono-cargo.entidad';
+import {
+  EstadoLiquidacionPersonal,
+  LiquidacionPersonal,
+} from '../../entidades/liquidacion-personal.entidad';
+import { RegistroAuditoria } from '../../entidades/registro-auditoria.entidad';
+import { CrearCargoEstudianteDto } from './dto/crear-cargo.dto';
+import { AnularAbonoDto, RegistrarAbonoCargoDto } from './dto/registrar-abono.dto';
+import { CambiarEstadoLiquidacionDto, CrearLiquidacionPersonalDto } from './dto/liquidacion-personal.dto';
+
+type ContextoAuditoria = {
+  actorId?: number | null;
+  ip?: string | null;
+  agenteUsuario?: string | null;
+};
+
+function redondearBs(valor: number): number {
+  return Math.round((valor + Number.EPSILON) * 100) / 100;
+}
+
+function aNumero(valor: string | number | null | undefined): number {
+  return Number(valor ?? 0);
+}
+
+function formatearMonto(valor: number): string {
+  return redondearBs(valor).toFixed(2);
+}
+
+@Injectable()
+export class ServicioFinanzas {
+  constructor(
+    @InjectRepository(CargoEstudiante)
+    private readonly repoCargo: Repository<CargoEstudiante>,
+    @InjectRepository(AbonoCargo)
+    private readonly repoAbono: Repository<AbonoCargo>,
+    @InjectRepository(LiquidacionPersonal)
+    private readonly repoLiquidacion: Repository<LiquidacionPersonal>,
+    @InjectRepository(RegistroAuditoria)
+    private readonly repoAuditoria: Repository<RegistroAuditoria>,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  private async auditar(
+    manager: Repository<RegistroAuditoria> | any,
+    datos: {
+      accion: string;
+      tabla: string;
+      registroId?: number | string | null;
+      valorAnterior?: unknown;
+      valorNuevo?: unknown;
+      motivo?: string | null;
+      ctx?: ContextoAuditoria;
+    },
+  ) {
+    const registro = manager.create(RegistroAuditoria, {
+      usuarioId: datos.ctx?.actorId ?? null,
+      accion: datos.accion,
+      tabla: datos.tabla,
+      registroId: datos.registroId != null ? Number(datos.registroId) : null,
+      valorAnterior: datos.valorAnterior ? JSON.stringify(datos.valorAnterior) : null,
+      valorNuevo: datos.valorNuevo ? JSON.stringify(datos.valorNuevo) : null,
+      motivo: datos.motivo ?? null,
+      ipDireccion: datos.ctx?.ip ?? null,
+      agenteUsuario: datos.ctx?.agenteUsuario ?? null,
+    } as any);
+    await manager.save(RegistroAuditoria, registro);
+  }
+
+  async crearCargo(dto: CrearCargoEstudianteDto, ctx: ContextoAuditoria = {}) {
+    const descuento = redondearBs(dto.descuento ?? 0);
+    const montoOriginal = redondearBs(dto.montoOriginal);
+    if (descuento > montoOriginal) {
+      throw new BadRequestException('El descuento no puede ser mayor al monto original.');
+    }
+    const montoNeto = redondearBs(montoOriginal - descuento);
+
+    return this.dataSource.transaction(async (manager) => {
+      const cargo = manager.create(CargoEstudiante, {
+        estudianteId: dto.estudianteId,
+        periodoId: dto.periodoId ?? null,
+        gestion: dto.gestion.trim(),
+        periodoCodigo: dto.periodo?.trim() ?? null,
+        concepto: dto.concepto.trim(),
+        tipo: dto.tipo,
+        descripcion: dto.descripcion?.trim() ?? null,
+        montoOriginal: formatearMonto(montoOriginal),
+        descuento: formatearMonto(descuento),
+        montoNeto: formatearMonto(montoNeto),
+        montoPagado: formatearMonto(0),
+        saldo: formatearMonto(montoNeto),
+        moneda: 'BOB',
+        fechaVencimiento: dto.fechaVencimiento ?? null,
+        estado: EstadoCargoEstudiante.PENDIENTE,
+        referenciaFacturaExterna: dto.referenciaFacturaExterna?.trim() ?? null,
+        emitidoFuera: dto.emitidoFuera ?? false,
+        creadoPor: ctx.actorId ?? null,
+      } as any);
+      const guardado = await manager.save(CargoEstudiante, cargo);
+      await this.auditar(manager, {
+        accion: 'CREAR_CARGO_ESTUDIANTE',
+        tabla: 'cargos_estudiante',
+        registroId: (guardado as any).id,
+        valorNuevo: guardado,
+        ctx,
+      });
+      return guardado;
+    });
+  }
+
+  async listarCargos(filtros: {
+    estudianteId?: number;
+    gestion?: string;
+    periodo?: string;
+    estado?: EstadoCargoEstudiante;
+    pagina?: number;
+    limite?: number;
+  }) {
+    const pagina = Math.max(1, filtros.pagina ?? 1);
+    const limite = Math.min(100, Math.max(1, filtros.limite ?? 20));
+    const qb = this.repoCargo
+      .createQueryBuilder('cargo')
+      .leftJoinAndSelect('cargo.estudiante', 'estudiante')
+      .leftJoinAndSelect('estudiante.persona', 'persona')
+      .orderBy('cargo.creadoEn', 'DESC')
+      .addOrderBy('cargo.id', 'DESC');
+
+    if (filtros.estudianteId) qb.andWhere('cargo.estudianteId = :estudianteId', { estudianteId: filtros.estudianteId });
+    if (filtros.gestion) qb.andWhere('cargo.gestion = :gestion', { gestion: filtros.gestion });
+    if (filtros.periodo) qb.andWhere('cargo.periodoCodigo = :periodo', { periodo: filtros.periodo });
+    if (filtros.estado) qb.andWhere('cargo.estado = :estado', { estado: filtros.estado });
+
+    const [datos, total] = await qb.skip((pagina - 1) * limite).take(limite).getManyAndCount();
+    return { datos, total, pagina, limite };
+  }
+
+  async obtenerCargo(id: string) {
+    const cargo = await this.repoCargo.findOne({
+      where: { id } as any,
+      relations: ['estudiante', 'estudiante.persona', 'abonos', 'abonos.registrador'],
+    });
+    if (!cargo) throw new NotFoundException(`Cargo ${id} no encontrado`);
+    return cargo;
+  }
+
+  private recalcularEstadoCargo(cargo: CargoEstudiante): EstadoCargoEstudiante {
+    if (cargo.estado === EstadoCargoEstudiante.ANULADO) return EstadoCargoEstudiante.ANULADO;
+    const saldo = aNumero(cargo.saldo);
+    const pagado = aNumero(cargo.montoPagado);
+    const neto = aNumero(cargo.montoNeto);
+    if (saldo <= 0 && pagado >= neto) return EstadoCargoEstudiante.PAGADO;
+    if (pagado > 0 && saldo > 0) return EstadoCargoEstudiante.PARCIAL;
+    // Vencido se determina por fecha; si no está pagado y ya venció, marcar VENCIDO.
+    if (cargo.fechaVencimiento) {
+      const hoy = new Date().toISOString().slice(0, 10);
+      if (cargo.fechaVencimiento < hoy && saldo > 0) return EstadoCargoEstudiante.VENCIDO;
+    }
+    return EstadoCargoEstudiante.PENDIENTE;
+  }
+
+  async registrarAbono(cargoId: string, dto: RegistrarAbonoCargoDto, ctx: ContextoAuditoria = {}) {
+    const clave = dto.claveIdempotencia?.trim() || null;
+
+    return this.dataSource.transaction(async (manager) => {
+      if (clave) {
+        const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
+        if (existente) {
+          // Idempotente: devolver el abono ya registrado (no duplicar).
+          return { abono: existente, idempotente: true };
+        }
+      }
+
+      const cargo = await manager.findOne(CargoEstudiante, {
+        where: { id: cargoId } as any,
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!cargo) throw new NotFoundException(`Cargo ${cargoId} no encontrado`);
+      if (cargo.estado === EstadoCargoEstudiante.ANULADO) {
+        throw new BadRequestException('No se puede abonar a un cargo anulado.');
+      }
+
+      const saldoActual = aNumero(cargo.saldo);
+      const monto = redondearBs(dto.monto);
+      if (monto <= 0) throw new BadRequestException('El monto del abono debe ser mayor a 0.');
+      if (monto > saldoActual) {
+        throw new BadRequestException(
+          `El abono (${formatearMonto(monto)} BOB) excede el saldo pendiente (${formatearMonto(saldoActual)} BOB).`,
+        );
+      }
+
+      const abono = manager.create(AbonoCargo, {
+        cargoId: cargo.id,
+        estudianteId: cargo.estudianteId,
+        monto: formatearMonto(monto),
+        metodoPago: dto.metodoPago,
+        referenciaPago: dto.referenciaPago?.trim() ?? null,
+        comprobanteUrl: dto.comprobanteUrl?.trim() ?? null,
+        fechaPago: dto.fechaPago ? new Date(dto.fechaPago) : new Date(),
+        estado: EstadoAbonoCargo.REGISTRADO,
+        claveIdempotencia: clave,
+        registradoPor: ctx.actorId ?? null,
+      } as any);
+
+      let guardado: AbonoCargo;
+      try {
+        guardado = await manager.save(AbonoCargo, abono);
+      } catch (e: any) {
+        // Carrera por idempotencia: si otro request insertó la misma clave, devolvemos el existente.
+        if (clave && e?.code === '23505') {
+          const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
+          if (existente) return { abono: existente, idempotente: true };
+        }
+        throw e;
+      }
+
+      const nuevoPagado = redondearBs(aNumero(cargo.montoPagado) + monto);
+      const nuevoSaldo = redondearBs(aNumero(cargo.montoNeto) - nuevoPagado);
+      const antes = { montoPagado: cargo.montoPagado, saldo: cargo.saldo, estado: cargo.estado };
+      cargo.montoPagado = formatearMonto(nuevoPagado);
+      cargo.saldo = formatearMonto(Math.max(0, nuevoSaldo));
+      cargo.estado = this.recalcularEstadoCargo(cargo);
+      await manager.save(CargoEstudiante, cargo);
+
+      await this.auditar(manager, {
+        accion: 'REGISTRAR_ABONO_CARGO',
+        tabla: 'abonos_cargo',
+        registroId: (guardado as any).id,
+        valorNuevo: { abono: guardado, cargoAntes: antes, cargoDespues: { montoPagado: cargo.montoPagado, saldo: cargo.saldo, estado: cargo.estado } },
+        ctx,
+      });
+
+      return { abono: guardado, idempotente: false, cargo };
+    });
+  }
+
+  async anularAbono(abonoId: string, dto: AnularAbonoDto, ctx: ContextoAuditoria = {}) {
+    const motivo = dto.motivo?.trim();
+    if (!motivo) throw new BadRequestException('El motivo de anulación es obligatorio.');
+
+    return this.dataSource.transaction(async (manager) => {
+      const abono = await manager.findOne(AbonoCargo, { where: { id: abonoId } as any });
+      if (!abono) throw new NotFoundException(`Abono ${abonoId} no encontrado`);
+      if (abono.estado === EstadoAbonoCargo.ANULADO) {
+        throw new ConflictException('El abono ya se encuentra anulado.');
+      }
+
+      const cargo = await manager.findOne(CargoEstudiante, {
+        where: { id: abono.cargoId } as any,
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!cargo) throw new NotFoundException(`Cargo ${abono.cargoId} no encontrado`);
+
+      const antes = { abonoEstado: abono.estado, montoPagado: cargo.montoPagado, saldo: cargo.saldo, estadoCargo: cargo.estado };
+      abono.estado = EstadoAbonoCargo.ANULADO;
+      abono.motivoAnulacion = motivo;
+      abono.anuladoPor = ctx.actorId ?? null;
+      abono.anuladoEn = new Date();
+      await manager.save(AbonoCargo, abono);
+
+      // Recalcular saldo del cargo excluyendo abonos anulados.
+      const activos = await manager.find(AbonoCargo, {
+        where: { cargoId: cargo.id, estado: EstadoAbonoCargo.REGISTRADO } as any,
+      });
+      const conciliados = await manager.find(AbonoCargo, {
+        where: { cargoId: cargo.id, estado: EstadoAbonoCargo.CONCILIADO } as any,
+      });
+      const totalPagado = redondearBs([...activos, ...conciliados].reduce((s, a) => s + aNumero(a.monto), 0));
+      const nuevoSaldo = redondearBs(aNumero(cargo.montoNeto) - totalPagado);
+      cargo.montoPagado = formatearMonto(totalPagado);
+      cargo.saldo = formatearMonto(Math.max(0, nuevoSaldo));
+      cargo.estado = this.recalcularEstadoCargo(cargo);
+      await manager.save(CargoEstudiante, cargo);
+
+      await this.auditar(manager, {
+        accion: 'ANULAR_ABONO_CARGO',
+        tabla: 'abonos_cargo',
+        registroId: (abono as any).id,
+        valorAnterior: antes,
+        valorNuevo: { abonoEstado: abono.estado, montoPagado: cargo.montoPagado, saldo: cargo.saldo, estadoCargo: cargo.estado },
+        motivo,
+        ctx,
+      });
+
+      return { abono, cargo };
+    });
+  }
+
+  async conciliarAbono(abonoId: string, ctx: ContextoAuditoria = {}, referencia?: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const abono = await manager.findOne(AbonoCargo, { where: { id: abonoId } as any });
+      if (!abono) throw new NotFoundException(`Abono ${abonoId} no encontrado`);
+      if (abono.estado === EstadoAbonoCargo.ANULADO) throw new BadRequestException('No se puede conciliar un abono anulado.');
+      if (abono.estado === EstadoAbonoCargo.CONCILIADO) return abono;
+      const antes = { estado: abono.estado };
+      abono.estado = EstadoAbonoCargo.CONCILIADO;
+      await manager.save(AbonoCargo, abono);
+      await this.auditar(manager, {
+        accion: 'CONCILIAR_ABONO_CARGO',
+        tabla: 'abonos_cargo',
+        registroId: (abono as any).id,
+        valorAnterior: antes,
+        valorNuevo: { estado: abono.estado, referencia: referencia ?? null },
+        ctx,
+      });
+      return abono;
+    });
+  }
+
+  // =========================
+  // Liquidaciones personal
+  // =========================
+
+  async crearLiquidacion(dto: CrearLiquidacionPersonalDto, ctx: ContextoAuditoria = {}) {
+    const bruto = redondearBs(dto.montoBruto);
+    const descuentos = redondearBs(dto.descuentos ?? 0);
+    if (descuentos > bruto) throw new BadRequestException('Los descuentos no pueden ser mayores al monto bruto.');
+    const neto = redondearBs(bruto - descuentos);
+    const clave = dto.claveIdempotencia?.trim() || null;
+
+    return this.dataSource.transaction(async (manager) => {
+      if (clave) {
+        const existente = await manager.findOne(LiquidacionPersonal, { where: { claveIdempotencia: clave } as any });
+        if (existente) return { liquidacion: existente, idempotente: true };
+      }
+      const liquidacion = manager.create(LiquidacionPersonal, {
+        personalId: dto.personalId,
+        gestion: dto.gestion.trim(),
+        periodo: dto.periodo.trim(),
+        tipoContratacion: dto.tipoContratacion,
+        descripcion: dto.descripcion?.trim() ?? null,
+        montoBruto: formatearMonto(bruto),
+        descuentos: formatearMonto(descuentos),
+        montoNeto: formatearMonto(neto),
+        moneda: 'BOB',
+        referenciaBancaria: dto.referenciaBancaria?.trim() ?? null,
+        tipoDocumento: dto.tipoDocumento ?? 'NINGUNO',
+        referenciaDocumento: dto.referenciaDocumento?.trim() ?? null,
+        estado: EstadoLiquidacionPersonal.BORRADOR,
+        creadoPor: ctx.actorId ?? null,
+        claveIdempotencia: clave,
+      } as any);
+      try {
+        const guardada = await manager.save(LiquidacionPersonal, liquidacion);
+        await this.auditar(manager, {
+          accion: 'CREAR_LIQUIDACION_PERSONAL',
+          tabla: 'liquidaciones_personal',
+          registroId: (guardada as any).id,
+          valorNuevo: guardada,
+          ctx,
+        });
+        return { liquidacion: guardada, idempotente: false };
+      } catch (e: any) {
+        if (clave && e?.code === '23505') {
+          const existente = await manager.findOne(LiquidacionPersonal, { where: { claveIdempotencia: clave } as any });
+          if (existente) return { liquidacion: existente, idempotente: true };
+        }
+        throw e;
+      }
+    });
+  }
+
+  async cambiarEstadoLiquidacion(id: string, dto: CambiarEstadoLiquidacionDto, ctx: ContextoAuditoria = {}) {
+    return this.dataSource.transaction(async (manager) => {
+      const liq = await manager.findOne(LiquidacionPersonal, { where: { id } as any });
+      if (!liq) throw new NotFoundException(`Liquidación ${id} no encontrada`);
+
+      const estadoAnterior = liq.estado;
+      const destino = dto.estado;
+
+      // Transiciones permitidas.
+      const permitidas: Record<string, string[]> = {
+        [EstadoLiquidacionPersonal.BORRADOR]: [EstadoLiquidacionPersonal.APROBADO, EstadoLiquidacionPersonal.ANULADO],
+        [EstadoLiquidacionPersonal.APROBADO]: [EstadoLiquidacionPersonal.PAGADO, EstadoLiquidacionPersonal.ANULADO],
+        [EstadoLiquidacionPersonal.PAGADO]: [EstadoLiquidacionPersonal.ANULADO],
+        [EstadoLiquidacionPersonal.ANULADO]: [],
+      };
+      if (!(permitidas[estadoAnterior] || []).includes(destino)) {
+        throw new BadRequestException(`Transición no permitida: ${estadoAnterior} -> ${destino}.`);
+      }
+
+      if (destino === EstadoLiquidacionPersonal.ANULADO) {
+        const motivo = dto.motivo?.trim();
+        if (!motivo) throw new BadRequestException('El motivo es obligatorio para anular.');
+        liq.motivoAnulacion = motivo;
+        liq.anuladoPor = ctx.actorId ?? null;
+        liq.anuladoEn = new Date();
+      }
+      if (destino === EstadoLiquidacionPersonal.APROBADO) {
+        liq.aprobadoPor = ctx.actorId ?? null;
+      }
+      if (destino === EstadoLiquidacionPersonal.PAGADO) {
+        liq.pagadoPor = ctx.actorId ?? null;
+        liq.fechaPago = dto.fechaPago ? new Date(dto.fechaPago) : new Date();
+        if (dto.referenciaBancaria?.trim()) liq.referenciaBancaria = dto.referenciaBancaria.trim();
+      }
+
+      liq.estado = destino;
+      await manager.save(LiquidacionPersonal, liq);
+      await this.auditar(manager, {
+        accion: `LIQUIDACION_${destino}`,
+        tabla: 'liquidaciones_personal',
+        registroId: (liq as any).id,
+        valorAnterior: { estado: estadoAnterior },
+        valorNuevo: { estado: destino },
+        motivo: dto.motivo ?? null,
+        ctx,
+      });
+      return liq;
+    });
+  }
+
+  async listarLiquidaciones(filtros: { personalId?: number; gestion?: string; estado?: EstadoLiquidacionPersonal; pagina?: number; limite?: number }) {
+    const pagina = Math.max(1, filtros.pagina ?? 1);
+    const limite = Math.min(100, Math.max(1, filtros.limite ?? 20));
+    const qb = this.repoLiquidacion
+      .createQueryBuilder('l')
+      .leftJoinAndSelect('l.personal', 'personal')
+      .leftJoinAndSelect('personal.persona', 'persona')
+      .orderBy('l.creadoEn', 'DESC');
+    if (filtros.personalId) qb.andWhere('l.personalId = :personalId', { personalId: filtros.personalId });
+    if (filtros.gestion) qb.andWhere('l.gestion = :gestion', { gestion: filtros.gestion });
+    if (filtros.estado) qb.andWhere('l.estado = :estado', { estado: filtros.estado });
+    const [datos, total] = await qb.skip((pagina - 1) * limite).take(limite).getManyAndCount();
+    return { datos, total, pagina, limite };
+  }
+
+  /**
+   * Flujo simple "cobrar ahora": crea el cargo y registra el abono en un solo paso.
+   * Útil para cobro al contado (equivalente simple al "Pago" antiguo).
+   */
+  async cobrarAhora(dto: {
+    estudianteId: number;
+    gestion: string;
+    periodo?: string;
+    concepto: string;
+    tipo: any;
+    monto: number;
+    descuento?: number;
+    metodoPago: any;
+    referenciaPago?: string;
+    comprobanteUrl?: string;
+    fechaPago?: string;
+    fechaVencimiento?: string;
+    claveIdempotencia?: string;
+  }, ctx: ContextoAuditoria = {}) {
+    const clave = dto.claveIdempotencia?.trim() || null;
+    return this.dataSource.transaction(async (manager) => {
+      if (clave) {
+        const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
+        if (existente) return { abono: existente, idempotente: true };
+      }
+      const descuento = redondearBs(dto.descuento ?? 0);
+      const montoOriginal = redondearBs(dto.monto);
+      if (montoOriginal <= 0) throw new BadRequestException('El monto debe ser mayor a 0.');
+      if (descuento > montoOriginal) throw new BadRequestException('El descuento no puede ser mayor al monto original.');
+      const neto = redondearBs(montoOriginal - descuento);
+
+      const cargo = manager.create(CargoEstudiante, {
+        estudianteId: dto.estudianteId,
+        gestion: dto.gestion.trim(),
+        periodoCodigo: dto.periodo?.trim() ?? null,
+        concepto: dto.concepto.trim(),
+        tipo: dto.tipo,
+        montoOriginal: formatearMonto(montoOriginal),
+        descuento: formatearMonto(descuento),
+        montoNeto: formatearMonto(neto),
+        montoPagado: formatearMonto(neto),
+        saldo: formatearMonto(0),
+        moneda: 'BOB',
+        fechaVencimiento: dto.fechaVencimiento ?? null,
+        estado: EstadoCargoEstudiante.PAGADO,
+        creadoPor: ctx.actorId ?? null,
+      } as any);
+      const cargoGuardado = await manager.save(CargoEstudiante, cargo);
+
+      const abono = manager.create(AbonoCargo, {
+        cargoId: (cargoGuardado as any).id,
+        estudianteId: dto.estudianteId,
+        monto: formatearMonto(neto),
+        metodoPago: dto.metodoPago,
+        referenciaPago: dto.referenciaPago?.trim() ?? null,
+        comprobanteUrl: dto.comprobanteUrl?.trim() ?? null,
+        fechaPago: dto.fechaPago ? new Date(dto.fechaPago) : new Date(),
+        estado: EstadoAbonoCargo.REGISTRADO,
+        claveIdempotencia: clave,
+        registradoPor: ctx.actorId ?? null,
+      } as any);
+
+      try {
+        const abonoGuardado = await manager.save(AbonoCargo, abono);
+        await this.auditar(manager, {
+          accion: 'COBRO_INMEDIATO',
+          tabla: 'cargos_estudiante',
+          registroId: (cargoGuardado as any).id,
+          valorNuevo: { cargo: cargoGuardado, abono: abonoGuardado },
+          ctx,
+        });
+        return { cargo: cargoGuardado, abono: abonoGuardado, idempotente: false };
+      } catch (e: any) {
+        if (clave && e?.code === '23505') {
+          const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
+          if (existente) return { abono: existente, idempotente: true };
+        }
+        throw e;
+      }
+    });
+  }
+
+  // =========================
+  // Reportes / conciliación
+  // =========================
+
+  async carteraMorosa() {
+    return this.dataSource.query('SELECT * FROM vista_cartera_morosa');
+  }
+
+  async flujoCajaMensual() {
+    return this.dataSource.query('SELECT * FROM vista_flujo_caja_mensual');
+  }
+
+  async exportarCobranzasCsv(filtros: { gestion?: string; periodo?: string }) {
+    const qb = this.repoAbono
+      .createQueryBuilder('a')
+      .leftJoin('a.cargo', 'c')
+      .leftJoin('a.estudiante', 'e')
+      .leftJoin('e.persona', 'p')
+      .select([
+        'a.id AS abono_id',
+        'a.fecha_pago AS fecha_pago',
+        'a.monto AS monto',
+        'a.metodo_pago AS metodo_pago',
+        'a.referencia_pago AS referencia_pago',
+        'a.estado AS estado',
+        'c.concepto AS concepto',
+        'c.gestion AS gestion',
+        'c.periodo AS periodo',
+        'e.codigo_inscripcion AS codigo_inscripcion',
+        'p.nombres AS nombres',
+        'p.apellido_paterno AS apellido_paterno',
+      ])
+      .orderBy('a.fecha_pago', 'DESC');
+    if (filtros.gestion) qb.andWhere('c.gestion = :gestion', { gestion: filtros.gestion });
+    if (filtros.periodo) qb.andWhere('c.periodo = :periodo', { periodo: filtros.periodo });
+    const filas = await qb.getRawMany();
+
+    const cabecera = Object.keys(filas[0] ?? { abono_id: '', fecha_pago: '', monto: '', metodo_pago: '', referencia_pago: '', estado: '', concepto: '', gestion: '', periodo: '', codigo_inscripcion: '', nombres: '', apellido_paterno: '' });
+    const escape = (v: any) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lineas = [cabecera.join(',')];
+    for (const f of filas) lineas.push(cabecera.map((c) => escape(f[c])).join(','));
+    return lineas.join('\n');
+  }
+}

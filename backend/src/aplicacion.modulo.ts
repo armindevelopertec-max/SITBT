@@ -33,6 +33,7 @@ import { ModuloNotificaciones } from './modulos/notificaciones/notificaciones.mo
 import { ModuloPreinscripcion } from './modulos/preinscripcion/preinscripcion.modulo';
 import { ModuloDocente } from './modulos/docente/docente.modulo';
 import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
+import { ModuloFinanzas } from './modulos/finanzas/finanzas.modulo';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
     ModuloPreinscripcion,
     ModuloDocente,
     ModuloEstudiante,
+    ModuloFinanzas,
   ],
 })
 export class ModuloAplicacion {}

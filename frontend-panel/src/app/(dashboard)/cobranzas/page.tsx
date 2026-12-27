@@ -1,0 +1,672 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Migas } from '@/componentes/iu/migas';
+import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
+import { Boton } from '@/componentes/iu/boton';
+import { Entrada, AreaTexto } from '@/componentes/iu/entrada';
+import { Selector } from '@/componentes/iu/selector';
+import { Tabla, CuerpoTabla, CeldaTabla, CeldaEncabezado, EncabezadoTabla, FilaTabla } from '@/componentes/iu/tabla';
+import { Insignia } from '@/componentes/iu/insignia';
+import { BuscadorFiltro, CampoFiltro } from '@/componentes/iu/barra-filtros';
+import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
+import { api } from '@/libreria/api';
+import { formatearFecha, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
+import { Ban, Eye, Loader2, Plus, Wallet, X } from 'lucide-react';
+
+type Tab = 'cargos' | 'morosidad' | 'liquidaciones';
+
+interface Cargo {
+  id: string;
+  estudianteId: number;
+  gestion: string;
+  periodoCodigo?: string;
+  concepto: string;
+  tipo: string;
+  montoOriginal: string;
+  descuento: string;
+  montoNeto: string;
+  montoPagado: string;
+  saldo: string;
+  fechaVencimiento?: string;
+  estado: string;
+  estudiante?: { codigoInscripcion: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
+  abonos?: Abono[];
+}
+
+interface Abono {
+  id: string;
+  monto: string;
+  metodoPago: string;
+  referenciaPago?: string;
+  comprobanteUrl?: string;
+  fechaPago: string;
+  estado: string;
+  motivoAnulacion?: string;
+}
+
+interface Estudiante {
+  id: number;
+  codigoInscripcion: string;
+  persona?: { ci: string; nombres: string; apellidoPaterno: string; apellidoMaterno: string };
+}
+
+interface Liquidacion {
+  id: string;
+  personalId: number;
+  gestion: string;
+  periodo: string;
+  tipoContratacion: string;
+  descripcion?: string;
+  montoBruto: string;
+  descuentos: string;
+  montoNeto: string;
+  estado: string;
+  fechaPago?: string;
+  referenciaBancaria?: string;
+  personal?: { persona?: { nombres: string; apellidoPaterno: string; ci?: string } };
+}
+
+const etiquetasEstadoCargo: Record<string, string> = { PENDIENTE: 'Pendiente', PARCIAL: 'Parcial', PAGADO: 'Pagado', VENCIDO: 'Vencido', ANULADO: 'Anulado' };
+const varianteCargo: Record<string, 'advertencia' | 'exito' | 'error' | 'secundario' | 'contorno'> = {
+  PENDIENTE: 'advertencia', PARCIAL: 'contorno', PAGADO: 'exito', VENCIDO: 'error', ANULADO: 'secundario',
+};
+const etiquetasTipoCargo: Record<string, string> = { MATRICULA: 'Matrícula', MENSUALIDAD: 'Mensualidad', CERTIFICADO: 'Certificado', RECARGO: 'Recargo', BECA_DESCUENTO: 'Beca/Descuento' };
+const etiquetasMetodo: Record<string, string> = { QR: 'QR', TRANSFERENCIA: 'Transferencia', DEPOSITO_BANCARIO: 'Depósito bancario', EFECTIVO: 'Efectivo' };
+const etiquetasEstadoAbono: Record<string, string> = { REGISTRADO: 'Registrado', CONCILIADO: 'Conciliado', ANULADO: 'Anulado' };
+
+export default function PaginaCobranzas() {
+  const [tab, setTab] = useState<Tab>('cargos');
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // cargos
+  const [cargos, setCargos] = useState<Cargo[]>([]);
+  const [filtroGestion, setFiltroGestion] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [gestiones, setGestiones] = useState<any[]>([]);
+
+  // modal crear cargo
+  const [modalCargo, setModalCargo] = useState(false);
+  const [modalCobro, setModalCobro] = useState(false);
+  const [formCobro, setFormCobro] = useState({ gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', fechaPago: new Date().toISOString().slice(0, 10) });
+  const [guardando, setGuardando] = useState(false);
+  const [errorModal, setErrorModal] = useState<string | null>(null);
+  const [busquedaEstudiante, setBusquedaEstudiante] = useState('');
+  const [estudiantes, setEstudiantes] = useState<Estudiante[]>([]);
+  const [buscandoEstudiante, setBuscandoEstudiante] = useState(false);
+  const [estudianteSel, setEstudianteSel] = useState<Estudiante | null>(null);
+  const solicitudRef = useRef(0);
+  const [formCargo, setFormCargo] = useState({
+    gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '',
+  });
+
+  // detalle / abono
+  const [cargoDetalle, setCargoDetalle] = useState<Cargo | null>(null);
+  const [modalDetalle, setModalDetalle] = useState(false);
+  const [formAbono, setFormAbono] = useState({ monto: '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: new Date().toISOString().slice(0, 10) });
+  const [abonoAnular, setAbonoAnular] = useState<Abono | null>(null);
+  const [motivoAnulacion, setMotivoAnulacion] = useState('');
+
+  // morosidad
+  const [morosidad, setMorosidad] = useState<any[]>([]);
+
+  // liquidaciones
+  const [liquidaciones, setLiquidaciones] = useState<Liquidacion[]>([]);
+  const [modalLiq, setModalLiq] = useState(false);
+  const [formLiq, setFormLiq] = useState({ personalId: '', gestion: new Date().getFullYear().toString(), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
+  const [personalLista, setPersonalLista] = useState<any[]>([]);
+
+  useEffect(() => { cargarGestiones(); }, []);
+  useEffect(() => { if (tab === 'cargos') cargarCargos(); if (tab === 'morosidad') cargarMorosidad(); if (tab === 'liquidaciones') cargarLiquidaciones(); }, [tab, filtroGestion, filtroEstado]);
+
+  const cargarGestiones = async () => {
+    try { const r = await api.get('/gestiones'); setGestiones(r.data.datos || r.data || []); } catch { /* noop */ }
+  };
+
+  const cargarCargos = async () => {
+    try {
+      setCargando(true); setError(null);
+      const params: any = { limite: 100 };
+      if (filtroGestion) params.gestion = filtroGestion;
+      if (filtroEstado) params.estado = filtroEstado;
+      const r = await api.get('/finanzas/cargos', { params });
+      setCargos(r.data.datos || []);
+    } catch (e) { setError(mensajeDeError(e, 'No se pudieron cargar los cargos')); }
+    finally { setCargando(false); }
+  };
+
+  const cargarMorosidad = async () => {
+    try { setCargando(true); setError(null); const r = await api.get('/finanzas/reportes/cartera-morosa'); setMorosidad(r.data || []); }
+    catch (e) { setError(mensajeDeError(e, 'No se pudo cargar la cartera morosa')); }
+    finally { setCargando(false); }
+  };
+
+  const cargarLiquidaciones = async () => {
+    try {
+      setCargando(true); setError(null);
+      const params: any = { limite: 100 };
+      if (filtroGestion) params.gestion = filtroGestion;
+      const r = await api.get('/finanzas/liquidaciones', { params });
+      setLiquidaciones(r.data.datos || []);
+    } catch (e) { setError(mensajeDeError(e, 'No se pudieron cargar las liquidaciones')); }
+    finally { setCargando(false); }
+  };
+
+  const buscarEstudiantes = async (texto: string) => {
+    const t = texto.trim();
+    if (!t) return;
+    const sol = ++solicitudRef.current;
+    setBuscandoEstudiante(true);
+    try {
+      const r = await api.get('/estudiantes', { params: { buscar: t, limite: 10 } });
+      if (solicitudRef.current !== sol) return;
+      setEstudiantes(r.data.datos || []);
+    } catch { /* noop */ } finally { if (solicitudRef.current === sol) setBuscandoEstudiante(false); }
+  };
+
+  const abrirNuevoCargo = () => {
+    setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
+    setFormCargo({ gestion: filtroGestion || new Date().getFullYear().toString(), periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '' });
+    setErrorModal(null); setModalCargo(true);
+  };
+
+  const crearCargo = async () => {
+    if (!estudianteSel) return setErrorModal('Selecciona un estudiante.');
+    if (!formCargo.concepto.trim() || !formCargo.montoOriginal) return setErrorModal('Completa concepto y monto.');
+    setGuardando(true); setErrorModal(null);
+    try {
+      await api.post('/finanzas/cargos', {
+        estudianteId: estudianteSel.id,
+        gestion: formCargo.gestion,
+        periodo: formCargo.periodo || undefined,
+        concepto: formCargo.concepto,
+        tipo: formCargo.tipo,
+        montoOriginal: Number(formCargo.montoOriginal),
+        descuento: Number(formCargo.descuento || 0),
+        fechaVencimiento: formCargo.fechaVencimiento || undefined,
+        descripcion: formCargo.descripcion || undefined,
+      });
+      setModalCargo(false);
+      cargarCargos();
+    } catch (e) { setErrorModal(mensajeDeError(e, 'No se pudo crear el cargo')); }
+    finally { setGuardando(false); }
+  };
+
+  const abrirDetalle = async (cargo: Cargo) => {
+    try {
+      setCargando(true);
+      const r = await api.get(`/finanzas/cargos/${cargo.id}`);
+      setCargoDetalle(r.data);
+      setFormAbono({ monto: r.data.saldo ?? '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: new Date().toISOString().slice(0, 10) });
+      setErrorModal(null);
+      setModalDetalle(true);
+    } catch (e) { setError(mensajeDeError(e, 'No se pudo cargar el detalle')); }
+    finally { setCargando(false); }
+  };
+
+  const registrarAbono = async () => {
+    if (!cargoDetalle) return;
+    const monto = Number(formAbono.monto);
+    if (!monto || monto <= 0) return setErrorModal('Ingresa un monto válido.');
+    setGuardando(true); setErrorModal(null);
+    try {
+      const clave = `abono-${cargoDetalle.id}-${Date.now()}`;
+      await api.post(`/finanzas/cargos/${cargoDetalle.id}/abonos`, {
+        monto,
+        metodoPago: formAbono.metodoPago,
+        referenciaPago: formAbono.referenciaPago || undefined,
+        comprobanteUrl: formAbono.comprobanteUrl || undefined,
+        fechaPago: formAbono.fechaPago ? new Date(formAbono.fechaPago).toISOString() : undefined,
+        claveIdempotencia: clave,
+      });
+      const r = await api.get(`/finanzas/cargos/${cargoDetalle.id}`);
+      setCargoDetalle(r.data);
+      setFormAbono((a) => ({ ...a, monto: r.data.saldo ?? '', referenciaPago: '', comprobanteUrl: '' }));
+      cargarCargos();
+    } catch (e) { setErrorModal(mensajeDeError(e, 'No se pudo registrar el abono')); }
+    finally { setGuardando(false); }
+  };
+
+  const anularAbono = async () => {
+    if (!abonoAnular || !cargoDetalle) return;
+    if (!motivoAnulacion.trim()) { alert('Ingresa el motivo de anulación.'); return; }
+    setGuardando(true);
+    try {
+      await api.patch(`/finanzas/abonos/${abonoAnular.id}/anular`, { motivo: motivoAnulacion.trim() });
+      const r = await api.get(`/finanzas/cargos/${cargoDetalle.id}`);
+      setCargoDetalle(r.data);
+      setAbonoAnular(null); setMotivoAnulacion('');
+      cargarCargos();
+    } catch (e) { alert(mensajeDeError(e, 'No se pudo anular el abono')); }
+    finally { setGuardando(false); }
+  };
+
+  const abrirCobroAhora = () => {
+    setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
+    setFormCobro({ gestion: filtroGestion || new Date().getFullYear().toString(), periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', fechaPago: new Date().toISOString().slice(0, 10) });
+    setErrorModal(null); setModalCobro(true);
+  };
+
+  const cobrarAhora = async () => {
+    if (!estudianteSel) return setErrorModal('Selecciona un estudiante.');
+    if (!formCobro.concepto.trim() || !formCobro.monto) return setErrorModal('Completa concepto y monto.');
+    setGuardando(true); setErrorModal(null);
+    try {
+      await api.post('/finanzas/cobrar-ahora', {
+        estudianteId: estudianteSel.id,
+        gestion: formCobro.gestion,
+        periodo: formCobro.periodo || undefined,
+        concepto: formCobro.concepto,
+        tipo: formCobro.tipo,
+        monto: Number(formCobro.monto),
+        descuento: Number(formCobro.descuento || 0),
+        metodoPago: formCobro.metodoPago,
+        referenciaPago: formCobro.referenciaPago || undefined,
+        fechaPago: formCobro.fechaPago ? new Date(formCobro.fechaPago).toISOString() : undefined,
+        claveIdempotencia: `cobro-${estudianteSel.id}-${Date.now()}`,
+      });
+      setModalCobro(false);
+      cargarCargos();
+    } catch (e) { setErrorModal(mensajeDeError(e, 'No se pudo registrar el cobro')); }
+    finally { setGuardando(false); }
+  };
+
+  const cargarPersonal = async () => {
+    if (personalLista.length > 0) return;
+    try { const r = await api.get('/personal', { params: { limite: 200 } }); setPersonalLista(r.data.datos || r.data || []); } catch { /* noop */ }
+  };
+
+  const abrirNuevaLiquidacion = async () => {
+    await cargarPersonal();
+    setFormLiq({ personalId: '', gestion: filtroGestion || new Date().getFullYear().toString(), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
+    setErrorModal(null); setModalLiq(true);
+  };
+
+  const crearLiquidacion = async () => {
+    if (!formLiq.personalId || !formLiq.periodo || !formLiq.montoBruto) return setErrorModal('Completa personal, periodo y monto bruto.');
+    setGuardando(true); setErrorModal(null);
+    try {
+      await api.post('/finanzas/liquidaciones', {
+        personalId: Number(formLiq.personalId),
+        gestion: formLiq.gestion,
+        periodo: formLiq.periodo,
+        tipoContratacion: formLiq.tipoContratacion,
+        descripcion: formLiq.descripcion || undefined,
+        montoBruto: Number(formLiq.montoBruto),
+        descuentos: Number(formLiq.descuentos || 0),
+        referenciaBancaria: formLiq.referenciaBancaria || undefined,
+        tipoDocumento: formLiq.tipoDocumento,
+        referenciaDocumento: formLiq.referenciaDocumento || undefined,
+        claveIdempotencia: `liq-${formLiq.personalId}-${formLiq.gestion}-${formLiq.periodo}-${Date.now()}`,
+      });
+      setModalLiq(false); cargarLiquidaciones();
+    } catch (e) { setErrorModal(mensajeDeError(e, 'No se pudo crear la liquidación')); }
+    finally { setGuardando(false); }
+  };
+
+  const cambiarEstadoLiq = async (liq: Liquidacion, estado: string) => {
+    let motivo: string | undefined;
+    if (estado === 'ANULADO') {
+      motivo = prompt('Motivo de anulación:')?.trim();
+      if (!motivo) return;
+    }
+    try {
+      await api.patch(`/finanzas/liquidaciones/${liq.id}/estado`, { estado, motivo });
+      cargarLiquidaciones();
+    } catch (e) { alert(mensajeDeError(e, 'No se pudo cambiar el estado')); }
+  };
+
+  const nombreEstudiante = (e?: Estudiante | Cargo['estudiante']) => {
+    const p = e?.persona;
+    return p ? `${p.nombres} ${p.apellidoPaterno}` : '—';
+  };
+
+  return (
+    <div className="space-y-6">
+      <Migas elementos={[{ etiqueta: 'Cobranzas' }]} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Cobranzas y liquidaciones</h1>
+          <p className="text-sm text-muted-foreground">Cargos a estudiantes, abonos y pagos a personal/docentes.</p>
+        </div>
+        {tab === 'cargos' && (
+          <div className="flex gap-2">
+            <Boton variante="contorno" onClick={abrirNuevoCargo}><Plus className="mr-2 h-4 w-4" />Nuevo cargo (deuda)</Boton>
+            <Boton onClick={abrirCobroAhora}><Wallet className="mr-2 h-4 w-4" />Cobrar ahora</Boton>
+          </div>
+        )}
+        {tab === 'liquidaciones' && <Boton onClick={abrirNuevaLiquidacion}><Plus className="mr-2 h-4 w-4" />Nueva liquidación</Boton>}
+      </div>
+
+      <div className="flex gap-2 border-b border-border">
+        {([
+          ['cargos', 'Cargos y abonos'],
+          ['morosidad', 'Cartera morosa'],
+          ['liquidaciones', 'Liquidaciones personal'],
+        ] as [Tab, string][]).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-primary-600 text-primary-700 dark:text-primary-300' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-900/30 p-4 text-sm text-red-800 dark:text-red-300">{error}</div>}
+
+      {tab === 'cargos' && (
+        <Tarjeta variante="conBorde" className="rounded-2xl">
+          <div className="flex flex-wrap items-end gap-3 border-b border-border p-5">
+            <CampoFiltro etiqueta="Gestión" value={filtroGestion} onChange={setFiltroGestion} placeholder="Todas" className="w-40" opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} />
+            <CampoFiltro etiqueta="Estado" value={filtroEstado} onChange={setFiltroEstado} placeholder="Todos" className="w-44" opciones={Object.keys(etiquetasEstadoCargo).map((k) => ({ value: k, etiqueta: etiquetasEstadoCargo[k] }))} />
+          </div>
+          <ContenidoTarjeta className="p-0">
+            {cargando ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-primary-600" /></div> : cargos.length === 0 ? (
+              <div className="py-16 text-center text-sm text-muted-foreground">No hay cargos registrados.</div>
+            ) : (
+              <Tabla>
+                <EncabezadoTabla><FilaTabla>
+                  <CeldaEncabezado>Estudiante</CeldaEncabezado>
+                  <CeldaEncabezado>Concepto</CeldaEncabezado>
+                  <CeldaEncabezado>Gestión</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Neto</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Pagado</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Saldo</CeldaEncabezado>
+                  <CeldaEncabezado>Estado</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Acciones</CeldaEncabezado>
+                </FilaTabla></EncabezadoTabla>
+                <CuerpoTabla>
+                  {cargos.map((c) => (
+                    <FilaTabla key={c.id}>
+                      <CeldaTabla>
+                        <p className="font-medium text-foreground">{nombreEstudiante(c.estudiante)}</p>
+                        <p className="text-xs text-muted-foreground">{c.estudiante?.codigoInscripcion}</p>
+                      </CeldaTabla>
+                      <CeldaTabla>
+                        <p>{c.concepto}</p>
+                        <p className="text-xs text-muted-foreground">{etiquetasTipoCargo[c.tipo] || c.tipo}</p>
+                      </CeldaTabla>
+                      <CeldaTabla><Insignia variante="contorno">{c.periodoCodigo ? `${c.periodoCodigo}/${c.gestion}` : c.gestion}</Insignia></CeldaTabla>
+                      <CeldaTabla className="text-right">{formatearMoneda(Number(c.montoNeto))}</CeldaTabla>
+                      <CeldaTabla className="text-right">{formatearMoneda(Number(c.montoPagado))}</CeldaTabla>
+                      <CeldaTabla className="text-right font-semibold">{formatearMoneda(Number(c.saldo))}</CeldaTabla>
+                      <CeldaTabla><Insignia variante={varianteCargo[c.estado] || 'contorno'}>{etiquetasEstadoCargo[c.estado] || c.estado}</Insignia></CeldaTabla>
+                      <CeldaTabla className="text-right">
+                        <Boton variante="fantasma" tamano="icono" title="Ver / abonar" onClick={() => abrirDetalle(c)}><Eye className="h-4 w-4" /></Boton>
+                      </CeldaTabla>
+                    </FilaTabla>
+                  ))}
+                </CuerpoTabla>
+              </Tabla>
+            )}
+          </ContenidoTarjeta>
+        </Tarjeta>
+      )}
+
+      {tab === 'morosidad' && (
+        <Tarjeta variante="conBorde" className="rounded-2xl">
+          <ContenidoTarjeta className="p-0">
+            {cargando ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-primary-600" /></div> : morosidad.length === 0 ? (
+              <div className="py-16 text-center text-sm text-muted-foreground">No hay cargos en mora.</div>
+            ) : (
+              <Tabla>
+                <EncabezadoTabla><FilaTabla>
+                  <CeldaEncabezado>Estudiante</CeldaEncabezado>
+                  <CeldaEncabezado>Concepto</CeldaEncabezado>
+                  <CeldaEncabezado>Vencimiento</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Saldo</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Días mora</CeldaEncabezado>
+                </FilaTabla></EncabezadoTabla>
+                <CuerpoTabla>
+                  {morosidad.map((m: any) => (
+                    <FilaTabla key={m.cargo_id}>
+                      <CeldaTabla>
+                        <p className="font-medium">{m.nombres} {m.apellido_paterno}</p>
+                        <p className="text-xs text-muted-foreground">{m.codigo_inscripcion}</p>
+                      </CeldaTabla>
+                      <CeldaTabla>{m.concepto}</CeldaTabla>
+                      <CeldaTabla className="text-muted-foreground">{formatearFecha(m.fecha_vencimiento)}</CeldaTabla>
+                      <CeldaTabla className="text-right font-semibold text-red-700">{formatearMoneda(Number(m.saldo))}</CeldaTabla>
+                      <CeldaTabla className="text-right">{m.dias_mora}</CeldaTabla>
+                    </FilaTabla>
+                  ))}
+                </CuerpoTabla>
+              </Tabla>
+            )}
+          </ContenidoTarjeta>
+        </Tarjeta>
+      )}
+
+      {tab === 'liquidaciones' && (
+        <Tarjeta variante="conBorde" className="rounded-2xl">
+          <div className="flex flex-wrap items-end gap-3 border-b border-border p-5">
+            <CampoFiltro etiqueta="Gestión" value={filtroGestion} onChange={setFiltroGestion} placeholder="Todas" className="w-40" opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} />
+          </div>
+          <ContenidoTarjeta className="p-0">
+            {cargando ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-primary-600" /></div> : liquidaciones.length === 0 ? (
+              <div className="py-16 text-center text-sm text-muted-foreground">No hay liquidaciones registradas.</div>
+            ) : (
+              <Tabla>
+                <EncabezadoTabla><FilaTabla>
+                  <CeldaEncabezado>Personal</CeldaEncabezado>
+                  <CeldaEncabezado>Periodo</CeldaEncabezado>
+                  <CeldaEncabezado>Tipo</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Neto (Bs.)</CeldaEncabezado>
+                  <CeldaEncabezado>Estado</CeldaEncabezado>
+                  <CeldaEncabezado className="text-right">Acciones</CeldaEncabezado>
+                </FilaTabla></EncabezadoTabla>
+                <CuerpoTabla>
+                  {liquidaciones.map((l) => (
+                    <FilaTabla key={l.id}>
+                      <CeldaTabla>
+                        <p className="font-medium">{l.personal?.persona ? `${l.personal.persona.nombres} ${l.personal.persona.apellidoPaterno}` : `Personal #${l.personalId}`}</p>
+                        <p className="text-xs text-muted-foreground">{l.descripcion || '-'}</p>
+                      </CeldaTabla>
+                      <CeldaTabla>{l.periodo} / {l.gestion}</CeldaTabla>
+                      <CeldaTabla><Insignia variante="contorno">{l.tipoContratacion === 'PLANILLA' ? 'Planilla' : 'Servicio'}</Insignia></CeldaTabla>
+                      <CeldaTabla className="text-right font-semibold">{formatearMoneda(Number(l.montoNeto))}</CeldaTabla>
+                      <CeldaTabla><Insignia variante={l.estado === 'PAGADO' ? 'exito' : l.estado === 'ANULADO' ? 'error' : l.estado === 'APROBADO' ? 'contorno' : 'advertencia'}>{l.estado}</Insignia></CeldaTabla>
+                      <CeldaTabla className="text-right">
+                        <div className="flex justify-end gap-1">
+                          {l.estado === 'BORRADOR' && <Boton variante="contorno" tamano="pequeno" onClick={() => cambiarEstadoLiq(l, 'APROBADO')}>Aprobar</Boton>}
+                          {l.estado === 'APROBADO' && <Boton variante="contorno" tamano="pequeno" onClick={() => cambiarEstadoLiq(l, 'PAGADO')}>Marcar pagado</Boton>}
+                          {(l.estado === 'BORRADOR' || l.estado === 'APROBADO' || l.estado === 'PAGADO') && <Boton variante="fantasma" tamano="icono" title="Anular" onClick={() => cambiarEstadoLiq(l, 'ANULADO')}><Ban className="h-4 w-4 text-red-500" /></Boton>}
+                        </div>
+                      </CeldaTabla>
+                    </FilaTabla>
+                  ))}
+                </CuerpoTabla>
+              </Tabla>
+            )}
+          </ContenidoTarjeta>
+        </Tarjeta>
+      )}
+
+      {/* Modal nuevo cargo */}
+      <Modal abierto={modalCargo} alCerrar={() => setModalCargo(false)} titulo="Nuevo cargo a estudiante" descripcion="Registra una cuota/cargo. Los abonos se registran después." tamano="grande">
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Estudiante *</label>
+            {estudianteSel ? (
+              <div className="flex items-center justify-between rounded-xl border border-primary-200 bg-primary-50 dark:bg-primary-900/30 p-3">
+                <div>
+                  <p className="font-medium">{nombreEstudiante(estudianteSel)}</p>
+                  <p className="text-sm text-muted-foreground">CI {estudianteSel.persona?.ci} · {estudianteSel.codigoInscripcion}</p>
+                </div>
+                <Boton variante="fantasma" tamano="icono" onClick={() => { setEstudianteSel(null); setBusquedaEstudiante(''); }}><X className="h-4 w-4" /></Boton>
+              </div>
+            ) : (
+              <div>
+                <BuscadorFiltro placeholder="Buscar por nombre o CI..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
+                {estudiantes.length > 0 && (
+                  <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border divide-y divide-gray-100">
+                    {estudiantes.map((e) => (
+                      <button key={e.id} type="button" onClick={() => { setEstudianteSel(e); setEstudiantes([]); setBusquedaEstudiante(''); }} className="flex w-full items-center gap-3 p-3 text-left hover:bg-muted/40">
+                        <span className="grid h-8 w-8 place-items-center rounded-full bg-muted text-xs font-semibold">{obtenerIniciales(`${e.persona?.nombres || ''} ${e.persona?.apellidoPaterno || ''}`) || '?'}</span>
+                        <span className="min-w-0"><span className="block truncate text-sm font-medium">{nombreEstudiante(e)}</span><span className="block truncate text-xs text-muted-foreground">CI {e.persona?.ci} · {e.codigoInscripcion}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Selector etiqueta="Tipo *" value={formCargo.tipo} onChange={(e) => setFormCargo({ ...formCargo, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
+            <Entrada etiqueta="Concepto *" value={formCargo.concepto} onChange={(e) => setFormCargo({ ...formCargo, concepto: e.target.value })} placeholder="Ej. Mensualidad marzo" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Entrada etiqueta="Monto original (Bs.) *" type="number" value={formCargo.montoOriginal} onChange={(e) => setFormCargo({ ...formCargo, montoOriginal: e.target.value })} />
+            <Entrada etiqueta="Descuento (Bs.)" type="number" value={formCargo.descuento} onChange={(e) => setFormCargo({ ...formCargo, descuento: e.target.value })} />
+            <Entrada etiqueta="Fecha vencimiento" type="date" value={formCargo.fechaVencimiento} onChange={(e) => setFormCargo({ ...formCargo, fechaVencimiento: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Selector etiqueta="Gestión *" value={formCargo.gestion} onChange={(e) => setFormCargo({ ...formCargo, gestion: e.target.value })} opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} placeholder="Seleccionar..." />
+            <Selector etiqueta="Periodo" value={formCargo.periodo} onChange={(e) => setFormCargo({ ...formCargo, periodo: e.target.value })} opciones={[{ value: 'I', etiqueta: 'I' }, { value: 'II', etiqueta: 'II' }]} />
+          </div>
+          <div><label className="mb-1 block text-sm font-medium text-foreground">Descripción</label><AreaTexto value={formCargo.descripcion} onChange={(e) => setFormCargo({ ...formCargo, descripcion: e.target.value })} placeholder="Observaciones..." /></div>
+          {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
+          <div className="flex justify-end gap-3 border-t border-border pt-4">
+            <Boton variante="contorno" onClick={() => setModalCargo(false)} disabled={guardando}>Cancelar</Boton>
+            <Boton onClick={crearCargo} cargando={guardando}>Crear cargo</Boton>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal cobrar ahora (1 paso) */}
+      <Modal abierto={modalCobro} alCerrar={() => setModalCobro(false)} titulo="Cobrar ahora (1 paso)" descripcion="Registra la deuda y el pago al mismo tiempo. Ideal para cobro al contado." tamano="grande">
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Estudiante *</label>
+            {estudianteSel ? (
+              <div className="flex items-center justify-between rounded-xl border border-primary-200 bg-primary-50 dark:bg-primary-900/30 p-3">
+                <div>
+                  <p className="font-medium">{nombreEstudiante(estudianteSel)}</p>
+                  <p className="text-sm text-muted-foreground">CI {estudianteSel.persona?.ci} · {estudianteSel.codigoInscripcion}</p>
+                </div>
+                <Boton variante="fantasma" tamano="icono" onClick={() => { setEstudianteSel(null); setBusquedaEstudiante(''); }}><X className="h-4 w-4" /></Boton>
+              </div>
+            ) : (
+              <div>
+                <BuscadorFiltro placeholder="Buscar por nombre o CI..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
+                {estudiantes.length > 0 && (
+                  <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border divide-y divide-gray-100">
+                    {estudiantes.map((e) => (
+                      <button key={e.id} type="button" onClick={() => { setEstudianteSel(e); setEstudiantes([]); setBusquedaEstudiante(''); }} className="flex w-full items-center gap-3 p-3 text-left hover:bg-muted/40">
+                        <span className="grid h-8 w-8 place-items-center rounded-full bg-muted text-xs font-semibold">{obtenerIniciales(`${e.persona?.nombres || ''} ${e.persona?.apellidoPaterno || ''}`) || '?'}</span>
+                        <span className="min-w-0"><span className="block truncate text-sm font-medium">{nombreEstudiante(e)}</span><span className="block truncate text-xs text-muted-foreground">CI {e.persona?.ci} · {e.codigoInscripcion}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Selector etiqueta="Tipo *" value={formCobro.tipo} onChange={(e) => setFormCobro({ ...formCobro, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
+            <Entrada etiqueta="Concepto *" value={formCobro.concepto} onChange={(e) => setFormCobro({ ...formCobro, concepto: e.target.value })} placeholder="Ej. Mensualidad marzo" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Entrada etiqueta="Monto (Bs.) *" type="number" value={formCobro.monto} onChange={(e) => setFormCobro({ ...formCobro, monto: e.target.value })} />
+            <Entrada etiqueta="Descuento (Bs.)" type="number" value={formCobro.descuento} onChange={(e) => setFormCobro({ ...formCobro, descuento: e.target.value })} />
+            <Entrada etiqueta="Fecha de pago *" type="date" value={formCobro.fechaPago} onChange={(e) => setFormCobro({ ...formCobro, fechaPago: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Selector etiqueta="Método *" value={formCobro.metodoPago} onChange={(e) => setFormCobro({ ...formCobro, metodoPago: e.target.value })} opciones={Object.entries(etiquetasMetodo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
+            <Selector etiqueta="Gestión *" value={formCobro.gestion} onChange={(e) => setFormCobro({ ...formCobro, gestion: e.target.value })} opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} placeholder="Seleccionar..." />
+            <Selector etiqueta="Periodo" value={formCobro.periodo} onChange={(e) => setFormCobro({ ...formCobro, periodo: e.target.value })} opciones={[{ value: 'I', etiqueta: 'I' }, { value: 'II', etiqueta: 'II' }]} />
+          </div>
+          <Entrada etiqueta="Referencia (opcional)" value={formCobro.referenciaPago} onChange={(e) => setFormCobro({ ...formCobro, referenciaPago: e.target.value })} placeholder="Nro. recibo / transacción" />
+          {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
+          <div className="flex justify-end gap-3 border-t border-border pt-4">
+            <Boton variante="contorno" onClick={() => setModalCobro(false)} disabled={guardando}>Cancelar</Boton>
+            <Boton onClick={cobrarAhora} cargando={guardando}>Registrar cobro</Boton>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal detalle cargo + abono */}
+      <Modal abierto={modalDetalle} alCerrar={() => setModalDetalle(false)} titulo="Detalle del cargo" descripcion={cargoDetalle ? `${cargoDetalle.concepto} · ${nombreEstudiante(cargoDetalle.estudiante)}` : ''} tamano="grande">
+        {cargoDetalle && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+              <div><p className="text-muted-foreground">Neto</p><p className="font-semibold">{formatearMoneda(Number(cargoDetalle.montoNeto))}</p></div>
+              <div><p className="text-muted-foreground">Pagado</p><p className="font-semibold">{formatearMoneda(Number(cargoDetalle.montoPagado))}</p></div>
+              <div><p className="text-muted-foreground">Saldo</p><p className="font-semibold text-primary-700">{formatearMoneda(Number(cargoDetalle.saldo))}</p></div>
+              <div><p className="text-muted-foreground">Estado</p><Insignia variante={varianteCargo[cargoDetalle.estado] || 'contorno'}>{etiquetasEstadoCargo[cargoDetalle.estado] || cargoDetalle.estado}</Insignia></div>
+            </div>
+
+            <div>
+              <h4 className="mb-2 font-medium">Abonos registrados</h4>
+              {(cargoDetalle.abonos || []).length === 0 ? <p className="text-sm text-muted-foreground">Sin abonos.</p> : (
+                <div className="space-y-2">
+                  {(cargoDetalle.abonos || []).map((a) => (
+                    <div key={a.id} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
+                      <div>
+                        <p className="font-medium">{formatearMoneda(Number(a.monto))} · {etiquetasMetodo[a.metodoPago] || a.metodoPago} <span className="text-muted-foreground">({etiquetasEstadoAbono[a.estado] || a.estado})</span></p>
+                        <p className="text-xs text-muted-foreground">{formatearFecha(a.fechaPago)} {a.referenciaPago ? `· Ref: ${a.referenciaPago}` : ''} {a.motivoAnulacion ? `· Motivo: ${a.motivoAnulacion}` : ''}</p>
+                      </div>
+                      {a.estado !== 'ANULADO' && <Boton variante="fantasma" tamano="icono" title="Anular abono" onClick={() => { setAbonoAnular(a); setMotivoAnulacion(''); }}><Ban className="h-4 w-4 text-red-500" /></Boton>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {Number(cargoDetalle.saldo) > 0 && cargoDetalle.estado !== 'ANULADO' && (
+              <div className="rounded-xl border border-border p-4 space-y-3">
+                <h4 className="font-medium">Registrar abono</h4>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Entrada etiqueta="Monto (Bs.) *" type="number" value={formAbono.monto} onChange={(e) => setFormAbono({ ...formAbono, monto: e.target.value })} />
+                  <Selector etiqueta="Método *" value={formAbono.metodoPago} onChange={(e) => setFormAbono({ ...formAbono, metodoPago: e.target.value })} opciones={Object.entries(etiquetasMetodo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
+                  <Entrada etiqueta="Referencia" value={formAbono.referenciaPago} onChange={(e) => setFormAbono({ ...formAbono, referenciaPago: e.target.value })} />
+                  <Entrada etiqueta="Fecha de pago" type="date" value={formAbono.fechaPago} onChange={(e) => setFormAbono({ ...formAbono, fechaPago: e.target.value })} />
+                </div>
+                <Entrada etiqueta="URL comprobante (opcional)" value={formAbono.comprobanteUrl} onChange={(e) => setFormAbono({ ...formAbono, comprobanteUrl: e.target.value })} placeholder="https://..." />
+                {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
+                <div className="flex justify-end"><Boton onClick={registrarAbono} cargando={guardando}>Registrar abono</Boton></div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal anular abono */}
+      <Modal abierto={!!abonoAnular} alCerrar={() => setAbonoAnular(null)} titulo="Anular abono" descripcion="El abono no se elimina; se marca como anulado y se recalcula el saldo." >
+        <div className="space-y-4">
+          <div><label className="mb-1 block text-sm font-medium text-foreground">Motivo de anulación *</label><AreaTexto value={motivoAnulacion} onChange={(e) => setMotivoAnulacion(e.target.value)} placeholder="Ej. Depósito duplicado / error de monto" /></div>
+          <div className="flex justify-end gap-3">
+            <Boton variante="contorno" onClick={() => setAbonoAnular(null)} disabled={guardando}>Cancelar</Boton>
+            <Boton variante="destructivo" onClick={anularAbono} cargando={guardando}>Anular abono</Boton>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal nueva liquidación */}
+      <Modal abierto={modalLiq} alCerrar={() => setModalLiq(false)} titulo="Nueva liquidación (personal/docente)" descripcion="Registra una liquidación en borrador." tamano="grande">
+        <div className="space-y-4">
+          <Selector etiqueta="Personal *" value={formLiq.personalId} onChange={(e) => setFormLiq({ ...formLiq, personalId: e.target.value })} placeholder="Seleccionar..." opciones={personalLista.map((p: any) => ({ value: p.id, etiqueta: `${p.persona?.nombres || ''} ${p.persona?.apellidoPaterno || ''} (${p.tipoPersonal || 'personal'})`.trim() }))} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Selector etiqueta="Tipo contratación *" value={formLiq.tipoContratacion} onChange={(e) => setFormLiq({ ...formLiq, tipoContratacion: e.target.value })} opciones={[{ value: 'PLANILLA', etiqueta: 'Planilla' }, { value: 'SERVICIO', etiqueta: 'Servicio / honorarios' }]} />
+            <Selector etiqueta="Tipo documento" value={formLiq.tipoDocumento} onChange={(e) => setFormLiq({ ...formLiq, tipoDocumento: e.target.value })} opciones={[{ value: 'NINGUNO', etiqueta: 'Ninguno' }, { value: 'BOLETA_PLANILLA', etiqueta: 'Boleta de planilla' }, { value: 'FACTURA_PROVEEDOR', etiqueta: 'Factura proveedor' }, { value: 'NOTA_RETENCION', etiqueta: 'Nota de retención' }]} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Entrada etiqueta="Gestión *" value={formLiq.gestion} onChange={(e) => setFormLiq({ ...formLiq, gestion: e.target.value })} />
+            <Entrada etiqueta="Periodo *" value={formLiq.periodo} onChange={(e) => setFormLiq({ ...formLiq, periodo: e.target.value })} placeholder="2026-03 o I" />
+            <Entrada etiqueta="Referencia bancaria" value={formLiq.referenciaBancaria} onChange={(e) => setFormLiq({ ...formLiq, referenciaBancaria: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Entrada etiqueta="Monto bruto (Bs.) *" type="number" value={formLiq.montoBruto} onChange={(e) => setFormLiq({ ...formLiq, montoBruto: e.target.value })} />
+            <Entrada etiqueta="Descuentos (Bs.)" type="number" value={formLiq.descuentos} onChange={(e) => setFormLiq({ ...formLiq, descuentos: e.target.value })} />
+          </div>
+          <Entrada etiqueta="Referencia documento" value={formLiq.referenciaDocumento} onChange={(e) => setFormLiq({ ...formLiq, referenciaDocumento: e.target.value })} />
+          <div><label className="mb-1 block text-sm font-medium text-foreground">Descripción</label><AreaTexto value={formLiq.descripcion} onChange={(e) => setFormLiq({ ...formLiq, descripcion: e.target.value })} placeholder="Observaciones..." /></div>
+          {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
+          <div className="flex justify-end gap-3 border-t border-border pt-4">
+            <Boton variante="contorno" onClick={() => setModalLiq(false)} disabled={guardando}>Cancelar</Boton>
+            <Boton onClick={crearLiquidacion} cargando={guardando}>Crear liquidación</Boton>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -37,3 +37,8 @@ export * from './referencia.entidad';
 export * from './documento-estudiante.entidad';
 export { RegistroConsentimiento, TipoConsentimiento } from './registro-consentimiento.entidad';
 export { DocumentoEmitido, TipoDocumento, EstadoDocumento } from './documento-emitido.entidad';
+
+// Finanzas: cobranzas estudiantiles y liquidaciones a personal
+export * from './cargo-estudiante.entidad';
+export * from './abono-cargo.entidad';
+export * from './liquidacion-personal.entidad';

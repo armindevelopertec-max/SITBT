@@ -35,6 +35,15 @@ export class RegistroAuditoria {
   @Column({ type: 'text', nullable: true, name: 'valor_nuevo' })
   valorNuevo: string;
 
+  @Column({ name: 'ip_direccion', type: 'varchar', length: 64, nullable: true })
+  ipDireccion?: string | null;
+
+  @Column({ name: 'agente_usuario', type: 'text', nullable: true })
+  agenteUsuario?: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  motivo?: string | null;
+
   @CreateDateColumn({ name: 'fecha' })
   fecha: Date;
 }

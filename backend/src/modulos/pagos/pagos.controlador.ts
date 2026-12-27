@@ -8,6 +8,7 @@ import {
   Query,
   UseGuards,
   ParseIntPipe,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ServicioPagos } from './pagos.servicio';
@@ -25,8 +26,10 @@ export class ControladorPagos {
   constructor(private readonly servicio: ServicioPagos) {}
 
   @Post()
-  crear(@Body() crearPagoDto: CrearPagoDto) {
-    return this.servicio.crear(crearPagoDto);
+  crear(@Body() _crearPagoDto: CrearPagoDto) {
+    throw new BadRequestException(
+      'El módulo "Pagos" está en modo solo lectura. Registra cobros en /finanzas (Cobranzas).',
+    );
   }
 
   @Get()
@@ -85,14 +88,18 @@ export class ControladorPagos {
   }
 
   @Patch(':id')
-  actualizar(@Param('id', ParseIntPipe) id: number, @Body() actualizarPagoDto: ActualizarPagoDto) {
-    return this.servicio.actualizar(id, actualizarPagoDto);
+  actualizar(@Param('id', ParseIntPipe) _id: number, @Body() _actualizarPagoDto: ActualizarPagoDto) {
+    throw new BadRequestException(
+      'El módulo "Pagos" está en modo solo lectura. Usa /finanzas (Cobranzas).',
+    );
   }
 
   // Sin DELETE: un pago no se borra, se anula (PATCH :id/anular) para
   // conservar el registro contable.
   @Patch(':id/anular')
-  anular(@Param('id', ParseIntPipe) id: number) {
-    return this.servicio.anular(id);
+  anular(@Param('id', ParseIntPipe) _id: number) {
+    throw new BadRequestException(
+      'El módulo "Pagos" está en modo solo lectura. Anula abonos en /finanzas (Cobranzas).',
+    );
   }
 }

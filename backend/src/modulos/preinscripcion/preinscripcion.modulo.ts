@@ -5,6 +5,8 @@ import { ControladorPreinscripcion } from './preinscripcion.controlador';
 import { Estudiante } from '../../entidades/estudiante.entidad';
 import { Pago } from '../../entidades/pago.entidad';
 import { ConceptoPago } from '../../entidades/concepto-pago.entidad';
+import { CargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
+import { AbonoCargo } from '../../entidades/abono-cargo.entidad';
 import { Inscripcion } from '../../entidades/inscripcion.entidad';
 import { MateriaPlan } from '../../entidades/materia-plan.entidad';
 import { Materia } from '../../entidades/materia.entidad';
@@ -26,6 +28,8 @@ import { ModuloMateriasImpartidas } from '../materias-impartidas/materias-impart
       Estudiante,
       Pago,
       ConceptoPago,
+      CargoEstudiante,
+      AbonoCargo,
       Inscripcion,
       MateriaPlan,
       Materia,
