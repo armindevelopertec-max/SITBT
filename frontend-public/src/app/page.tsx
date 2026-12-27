@@ -135,24 +135,26 @@ export default function HomePage() {
             key={indice}
             className={`absolute inset-0 transition-opacity duration-1000 ${indice === diapositivaActual ? 'opacity-100' : 'opacity-0'}`}
           >
-            <div className="absolute inset-0 opacity-30">
+            <div className="absolute inset-0">
               <img src={imagen.url} alt="" className="w-full h-full object-cover object-[center_28%]" />
             </div>
-            <div className="absolute inset-0 bg-black/40" />
+            {/* Sombreado degradado: claro arriba, oscuro hacia abajo para dar profundidad y contraste */}
+            <div className="absolute inset-0 bg-gradient-to-b from-white/65 via-slate-900/65 to-[#070B14]/95" />
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/40 via-transparent to-slate-950/40" />
 
             <div className="relative z-20 h-full flex items-center justify-center text-center">
               <div className="max-w-4xl px-4 sm:px-6">
-                <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-foreground mb-4 sm:mb-6 tracking-tight leading-tight">
+                <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-4 sm:mb-6 tracking-tight leading-tight drop-shadow-lg">
                   {imagen.titulo}
                 </h1>
-                <p className="text-lg sm:text-xl md:text-2xl text-primary mb-6 sm:mb-10 max-w-2xl mx-auto">
+                <p className="text-lg sm:text-xl md:text-2xl text-cyan-300 mb-6 sm:mb-10 max-w-2xl mx-auto drop-shadow">
                   {imagen.subtitulo}
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center">
-                  <Link href="/admision" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 transition-all text-base sm:text-lg">
+                  <Link href="/admision" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 transition-all text-base sm:text-lg shadow-lg">
                     Ver admisión
                   </Link>
-                  <Link href="/carreras" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 border-2 border-primary text-primary font-bold rounded-lg hover:bg-primary/10 transition-all text-base sm:text-lg">
+                  <Link href="/carreras" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 border-2 border-white/80 text-white font-bold rounded-lg hover:bg-white/15 transition-all text-base sm:text-lg">
                     Ver carreras
                   </Link>
                 </div>
@@ -167,7 +169,9 @@ export default function HomePage() {
             <button
               key={indice}
               onClick={() => setDiapositivaActual(indice)}
-              className={`w-3 h-3 rounded-full transition-all ${indice === diapositivaActual ? 'bg-primary w-8' : 'bg-muted-foreground'}`}
+              aria-label={`Ver diapositiva ${indice + 1}`}
+              aria-current={indice === diapositivaActual}
+              className={`h-3 rounded-full transition-all ${indice === diapositivaActual ? 'bg-primary w-8' : 'bg-white/50 hover:bg-white/80'}`}
             />
           ))}
         </div>
