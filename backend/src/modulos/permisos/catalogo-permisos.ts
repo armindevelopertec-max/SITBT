@@ -22,13 +22,6 @@ const CRUD: AccionPermiso[] = [
  */
 export const CATALOGO_PERMISOS: ModuloPermiso[] = [
   {
-    modulo: 'admision',
-    nombre: 'Admisión',
-    descripcion: 'Solicitudes, verificación y conversión a estudiantes',
-    grupo: 'Admisiones y estudiantes',
-    acciones: CRUD,
-  },
-  {
     modulo: 'preinscripcion',
     nombre: 'Preinscripción',
     descripcion: 'Registro y seguimiento de preinscripciones',

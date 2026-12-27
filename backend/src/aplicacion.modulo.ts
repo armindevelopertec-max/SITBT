@@ -27,7 +27,6 @@ import { ModuloAuditoria } from './modulos/auditoria/auditoria.modulo';
 import { ModuloAlmacenamiento } from './modulos/almacenamiento/almacenamiento.modulo';
 import { ModuloConfiguracionInstitucional } from './modulos/configuracion-institucional/configuracion-institucional.modulo';
 import { ModuloGestiones } from './modulos/gestiones/gestiones.modulo';
-import { ModuloAdmision } from './modulos/admision/admision.modulo';
 import { ModuloConsentimiento } from './modulos/consentimiento/consentimiento.modulo';
 import { ModuloDocumentos } from './modulos/documentos/documentos.modulo';
 import { ModuloNotificaciones } from './modulos/notificaciones/notificaciones.modulo';
@@ -85,7 +84,6 @@ import { ModuloEstudiante } from './modulos/estudiante/estudiante.modulo';
     ModuloAlmacenamiento,
     ModuloConfiguracionInstitucional,
     ModuloGestiones,
-    ModuloAdmision,
     ModuloConsentimiento,
     ModuloDocumentos,
     ModuloNotificaciones,

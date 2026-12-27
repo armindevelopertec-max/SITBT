@@ -150,20 +150,6 @@ export default function PaginaDetalleCarrera() {
         </section>
       )}
 
-      <section className="bg-background py-12 sm:py-16 border-t border-border">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4">¿Interesado en esta carrera?</h2>
-          <p className="text-lg sm:text-xl text-muted-foreground mb-6 sm:mb-8">
-            Inscríbete ahora y forma parte de nuestra comunidad educativa
-          </p>
-          <Link
-            href={`/admision/pre-registro?carrera=${carrera.id}`}
-            className="inline-flex items-center gap-2 px-6 sm:px-8 py-3 sm:py-4 bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 transition-all text-base sm:text-lg"
-          >
-            Postular ahora <ArrowRight className="w-5 h-5" />
-          </Link>
-        </div>
-      </section>
     </div>
   );
 }

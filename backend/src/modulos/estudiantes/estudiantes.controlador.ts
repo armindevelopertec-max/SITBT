@@ -9,7 +9,9 @@ import {
   Query,
   UseGuards,
   ParseIntPipe,
+  Req,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ServicioEstudiantes } from './estudiantes.servicio';
 import { CrearEstudianteDto } from './dto/crear-estudiante.dto';
@@ -78,12 +80,19 @@ export class ControladorEstudiantes {
   }
 
   @Patch(':id')
-  actualizar(@Param('id', ParseIntPipe) id: number, @Body() actualizarEstudianteDto: ActualizarEstudianteDto) {
-    return this.servicioEstudiantes.actualizar(id, actualizarEstudianteDto);
+  actualizar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() actualizarEstudianteDto: ActualizarEstudianteDto,
+    @Req() peticion: Request & { user?: { id?: number } },
+  ) {
+    return this.servicioEstudiantes.actualizar(id, actualizarEstudianteDto, peticion.user?.id);
   }
 
   @Delete(':id')
-  eliminar(@Param('id', ParseIntPipe) id: number) {
-    return this.servicioEstudiantes.eliminar(id);
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() peticion: Request & { user?: { id?: number } },
+  ) {
+    return this.servicioEstudiantes.eliminar(id, peticion.user?.id);
   }
 }

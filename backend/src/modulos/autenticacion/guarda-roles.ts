@@ -29,7 +29,6 @@ export class GuardaRoles implements CanActivate {
   ]);
 
   private static readonly MODULOS_POR_RUTA: Record<string, string> = {
-    admision: 'admision',
     estudiantes: 'estudiantes',
     preinscripcion: 'preinscripcion',
     pagos: 'pagos',
@@ -98,7 +97,7 @@ export class GuardaRoles implements CanActivate {
     const metodo = String(peticion.method ?? 'GET').toUpperCase();
     let accion = GuardaRoles.ACCION_POR_METODO[metodo] ?? AccionPermiso.LEER;
 
-    // Los POST sobre un recurso concreto (por ejemplo /admision/5/verificar)
+    // Los POST sobre un recurso concreto (por ejemplo /estudiantes/5/verificar)
     // se consideran actualizaciones y no creaciones. Las transiciones de los
     // períodos (/gestiones/periodos/:id/abrir, etc.) también son updates.
     if (

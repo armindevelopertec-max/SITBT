@@ -1,12 +1,13 @@
 'use client';
 
+import { Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { cn } from '@/libreria/utilidades';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { usarConfiguracionInstitucional } from '@/ganchos/usarConfiguracionInstitucional';
 import { nombreCompletoUsuario } from '@/libreria/autenticacion';
-import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, ClipboardCheck, FileBadge, Fingerprint, LogOut, FileSignature } from 'lucide-react';
+import { Menu, X, Home, Users, GraduationCap, UserCog, BookOpen, FolderKanban, ClipboardList, Award, CreditCard, FileText, RefreshCw, BarChart3, Shield, ShieldCheck, BookMarked, CalendarCheck, Settings, Building2, Calendar, FileBadge, Fingerprint, LogOut, FileSignature } from 'lucide-react';
 import { AvatarUsuario } from './AvatarUsuario';
 
 interface ElementoMenu {
@@ -46,12 +47,6 @@ const seccionesMenu: SeccionMenu[] = [
     titulo: 'Gestion de Admisiones y Estudiantes',
     elementos: [
       
-      {
-        titulo: 'Admisión',
-        href: '/admision-gestion',
-        icono: <ClipboardCheck className="w-5 h-5" />,
-        modulo: 'admision',
-      },
       {
         titulo: 'Estudiantes',
         href: '/estudiantes',
@@ -162,9 +157,23 @@ const seccionesMenu: SeccionMenu[] = [
   },
 ];
 
-export default function BarraLateral({ colapsada, abierta = true, alCerrar, alColapsar }: PropsBarraLateral) {
+function BarraLateralInterna({ colapsada, abierta = true, alCerrar, alColapsar }: PropsBarraLateral) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
+
+  const estaActivo = (href: string) => {
+    const [hrefPath, hrefQuery] = href.split('?');
+    if (hrefQuery) {
+      const params = new URLSearchParams(hrefQuery);
+      const tab = params.get('tab');
+      if (tab) {
+        const tabActual = searchParams.get('tab') || 'admisiones';
+        return pathname === hrefPath && tabActual === tab;
+      }
+    }
+    return pathname === href;
+  };
   const { usuario, cerrarSesion } = usarAlmacenAutenticacion();
   const rolesUsuario: string[] =
     usuario?.roles && usuario.roles.length > 0
@@ -275,12 +284,12 @@ export default function BarraLateral({ colapsada, abierta = true, alCerrar, alCo
                         href={elemento.href}
                         className={cn(
                           'flex items-center gap-3 px-3 py-2 rounded-lg transition-colors',
-                          pathname === elemento.href
+                          estaActivo(elemento.href)
                             ? 'bg-primary/10 text-primary'
                             : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
                         )}
                       >
-                        <span className={cn(pathname === elemento.href && 'text-primary')}>
+                        <span className={cn(estaActivo(elemento.href) && 'text-primary')}>
                           {elemento.icono}
                         </span>
                         {!colapsada && (
@@ -322,5 +331,13 @@ export default function BarraLateral({ colapsada, abierta = true, alCerrar, alCo
         </div>
       </aside>
     </>
+  );
+}
+
+export default function BarraLateral(props: PropsBarraLateral) {
+  return (
+    <Suspense fallback={null}>
+      <BarraLateralInterna {...props} />
+    </Suspense>
   );
 }

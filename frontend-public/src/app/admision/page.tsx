@@ -7,8 +7,8 @@ import { usarInstitucion } from '@/contextos/ContextoInstitucional';
 const pasosProceso = [
   {
     paso: 1,
-    titulo: 'Pre-registro',
-    descripcion: 'Llena el formulario en línea con tus datos personales y académicos',
+    titulo: 'Registro',
+    descripcion: 'Acude a secretaría con tus datos personales y académicos para iniciar tu inscripción',
     icono: <FileText className="w-5 h-5" />,
   },
   {
@@ -56,7 +56,7 @@ export default function AdmisionPage() {
       {/* Encabezado */}
       <section className="relative h-64 sm:h-80 overflow-hidden bg-card">
         <div className="absolute inset-0 opacity-30">
-          <img src="https://images.unsplash.com/photo-1562774053-701939374585?w=1920&q=80" alt="" className="w-full h-full object-cover" />
+          <img src="/instituto.jpeg" alt="Instituto Técnico de Bolivia" className="w-full h-full object-cover object-[center_28%]" />
         </div>
         <div className="relative z-10 h-full flex items-center">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -116,8 +116,8 @@ export default function AdmisionPage() {
           </div>
 
           <div className="text-center mt-16">
-            <Link href="/admision/pre-registro" className="inline-flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-primary to-primary/80 text-primary-foreground font-bold rounded-xl hover:shadow-xl hover:shadow-primary/30 transition-all duration-300 hover:-translate-y-1">
-              Realizar pre-registro <ArrowRightIcon className="w-5 h-5" />
+            <Link href="/contacto" className="inline-flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-primary to-primary/80 text-primary-foreground font-bold rounded-xl hover:shadow-xl hover:shadow-primary/30 transition-all duration-300 hover:-translate-y-1">
+              Solicitar información <ArrowRightIcon className="w-5 h-5" />
             </Link>
           </div>
         </div>

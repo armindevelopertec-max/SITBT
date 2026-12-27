@@ -23,8 +23,8 @@ export const institucion: ConfiguracionInstitucional = {
   lema: 'Conectando Mentes, Impulsando el Progreso',
   logoUrl: '/logo-instituto.webp',
   direccion: 'Av. de los Heroes, Z. Ferropetrol N.- 11',
-  telefono: '7525247',
-  correo: 'informacion@instituto.edu.bo',
+  telefono: '+591 75252479',
+  correo: 'bolivianadetecnologia.it@gmail.com',
   ciudad: 'El Alto',
   pais: 'Bolivia',
 };

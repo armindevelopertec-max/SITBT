@@ -24,16 +24,6 @@ export class ControladorNotificaciones {
     return this.servicio.enviarCorreo(dto.para, dto.asunto, dto.contenido);
   }
 
-  @Post('pre-registro-aceptado')
-  @HttpCode(200)
-  notificarPreRegistroAceptado(
-    @Body('estudianteId') estudianteId: number,
-    @Body('correo') correo: string,
-    @Body('nombre') nombre: string,
-  ) {
-    return this.servicio.notificarPreRegistroAceptado(estudianteId, correo, nombre);
-  }
-
   @Post('pago-confirmado')
   @HttpCode(200)
   notificarPagoConfirmado(

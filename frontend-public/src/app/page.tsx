@@ -2,24 +2,24 @@
 
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
-import { GraduationCap, Users, BookOpen, ArrowRight, Wrench, Zap, MapPin, Phone, Mail, Clock, ChevronLeft, ChevronRight, Target, Eye, Heart, Globe, Shield, Briefcase, Laptop, Home, Info, HeartHandshake, GraduationCap as GraduationCapIcon, Lightbulb, MapPin as MapPinIcon, User } from 'lucide-react';
+import { GraduationCap, Users, BookOpen, ArrowRight, Wrench, Zap, MapPin, Phone, Mail, Clock, Target, Eye, Heart, Globe, Shield, Briefcase, Laptop, Home, Info, HeartHandshake, GraduationCap as GraduationCapIcon, Lightbulb, MapPin as MapPinIcon, User } from 'lucide-react';
 import { usarInstitucion } from '@/contextos/ContextoInstitucional';
 
 const imagenesHeroe = [
   {
-    url: 'https://images.unsplash.com/photo-1562774053-701939374585?w=1920&q=80',
-    titulo: 'Formación Técnica de Excelencia',
-    subtitulo: 'Prepárate para el mercado laboral con educación de calidad'
+    url: '/instituto.jpeg',
+    titulo: 'Instituto Tecnológico Boliviana de Tecnología',
+    subtitulo: 'Conectando Mentes, Impulsando el Progreso'
   },
   {
-    url: 'https://images.unsplash.com/photo-1531482615713-2afd69097998?w=1920&q=80',
-    titulo: 'Talleres Equipados',
-    subtitulo: 'Practica con tecnología de vanguardia'
+    url: '/instituto.jpeg',
+    titulo: 'Formación Técnica con Calidad',
+    subtitulo: 'Profesionales idóneos para el desarrollo regional y nacional'
   },
   {
-    url: 'https://images.unsplash.com/photo-1562774053-701939374585?w=1920&q=80',
-    titulo: 'Tu Futuro Comienza Aquí',
-    subtitulo: 'Únete a miles de profesionales exitosos'
+    url: '/instituto.jpeg',
+    titulo: 'Inscripciones Abiertas',
+    subtitulo: 'Autotrónica y Mecánica Automotriz'
   }
 ];
 
@@ -31,7 +31,7 @@ const carreras = [
     area: 'Electrónica y Electricidad',
     icono: <Zap className="w-8 h-8" />,
     color: 'bg-primary/10 text-primary',
-    descripcion: 'Especialización en sistemas electrónicos automotrices, diagnóstico computarizado y tecnologías híbridas.'
+    descripcion: 'Formación en electrónica automotriz: centralitas, redes y protocolos de comunicación, sistemas de seguridad, confort e inyección, con diagnóstico y mantenimiento tecnológico.'
   },
   {
     nombre: 'Mecánica Automotriz',
@@ -40,7 +40,7 @@ const carreras = [
     area: 'Mecánica',
     icono: <Wrench className="w-8 h-8" />,
     color: 'bg-primary/10 text-primary',
-    descripcion: 'Diagnóstico, mantenimiento y reparación de vehículos automotores con tecnología de punta.'
+    descripcion: 'Diagnóstico, mantenimiento y reparación de sistemas automotrices (gasolina, diésel y eléctricos) según especificaciones del fabricante, con normas de seguridad industrial.'
   }
 ];
 
@@ -56,12 +56,6 @@ const metodologia = [
   { icono: <Laptop className="w-8 h-8" />, titulo: 'Prácticas en Talleres', descripcion: 'Experiencia hands-on con equipos y tecnología de última generación.' },
   { icono: <Users className="w-8 h-8" />, titulo: 'Tutorías', descripcion: 'Seguimiento personalizado para asegurar tu éxito académico.' },
   { icono: <Briefcase className="w-8 h-8" />, titulo: 'Prácticas Profesionales', descripcion: 'Conexión con empresas del sector para tu inserción laboral.' },
-];
-
-const autoridades = [
-  { nombre: 'Lic. Juan Pérez', rol: 'Director General', imagen: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&h=200&fit=crop' },
-  { nombre: 'Ing. María López', rol: 'Jefe Académico', imagen: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=200&h=200&fit=crop' },
-  { nombre: 'Lic. Carlos Mamani', rol: 'Secretario Académico', imagen: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&h=200&fit=crop' },
 ];
 
 export default function HomePage() {
@@ -94,8 +88,6 @@ export default function HomePage() {
     return () => observador.disconnect();
   }, []);
 
-  const siguienteDiapositiva = () => setDiapositivaActual((anterior) => (anterior + 1) % imagenesHeroe.length);
-  const diapositivaAnterior = () => setDiapositivaActual((anterior) => (anterior - 1 + imagenesHeroe.length) % imagenesHeroe.length);
 
   const elementosNavegacion = [
     { id: 'inicio', etiqueta: 'Inicio', icono: <Home className="w-5 h-5" /> },
@@ -103,7 +95,6 @@ export default function HomePage() {
     { id: 'valores', etiqueta: 'Valores', icono: <HeartHandshake className="w-5 h-5" /> },
     { id: 'carreras', etiqueta: 'Carreras', icono: <GraduationCapIcon className="w-5 h-5" /> },
     { id: 'metodologia', etiqueta: 'Metodología', icono: <Lightbulb className="w-5 h-5" /> },
-    { id: 'autoridades', etiqueta: 'Autoridades', icono: <User className="w-5 h-5" /> },
     { id: 'ubicacion', etiqueta: 'Ubicación', icono: <MapPinIcon className="w-5 h-5" /> },
   ];
 
@@ -145,7 +136,7 @@ export default function HomePage() {
             className={`absolute inset-0 transition-opacity duration-1000 ${indice === diapositivaActual ? 'opacity-100' : 'opacity-0'}`}
           >
             <div className="absolute inset-0 opacity-30">
-              <img src={imagen.url} alt="" className="w-full h-full object-cover" />
+              <img src={imagen.url} alt="" className="w-full h-full object-cover object-[center_28%]" />
             </div>
             <div className="absolute inset-0 bg-black/40" />
 
@@ -158,8 +149,8 @@ export default function HomePage() {
                   {imagen.subtitulo}
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center">
-                  <Link href="/admision/pre-registro" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 transition-all text-base sm:text-lg">
-                    Pre-registro ahora
+                  <Link href="/admision" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 transition-all text-base sm:text-lg">
+                    Ver admisión
                   </Link>
                   <Link href="/carreras" className="px-6 sm:px-8 lg:px-10 py-3 sm:py-4 border-2 border-primary text-primary font-bold rounded-lg hover:bg-primary/10 transition-all text-base sm:text-lg">
                     Ver carreras
@@ -170,12 +161,6 @@ export default function HomePage() {
           </div>
         ))}
 
-        <button onClick={diapositivaAnterior} className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 bg-card/80 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-accent transition-all">
-          <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 text-primary" />
-        </button>
-        <button onClick={siguienteDiapositiva} className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 bg-card/80 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-accent transition-all">
-          <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 text-primary" />
-        </button>
 
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex gap-2">
           {imagenesHeroe.map((_, indice) => (
@@ -203,19 +188,17 @@ export default function HomePage() {
           <div className="grid lg:grid-cols-2 gap-16 items-center">
             <div>
               <p className="text-lg text-muted-foreground mb-6 leading-relaxed">
-                Somos una institución educativa técnica comprometida con la formación de profesionales
-                competentes en el área tecnológica, contribuyendo al desarrollo económico y social de Bolivia.
+                Está orientado a formar profesionales técnicos idóneos, con una concepción de desarrollo regional y nacional, con mentalidad de emprendedores, innovadores, investigadores y propositivos.
               </p>
               <p className="text-lg text-muted-foreground mb-8 leading-relaxed">
-                Con 3 años de experiencia, hemos formado profesionales
-                exitosos que hoy contribuyen al sector productivo del país.
+                Con apertura a la participación sociocomunitaria para la formación real del varón y la mujer, acorde a las necesidades socioeconómicas del país.
               </p>
               <Link href="/instituto" className="inline-flex items-center gap-2 text-primary font-semibold hover:text-primary transition-colors">
                 Conoce más sobre nosotros <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
             <div className="relative">
-              <img src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=800&q=80" alt="Estudiantes" className="rounded-2xl" />
+              <img src="/instituto.jpeg" alt="Instituto Técnico de Bolivia" className="rounded-2xl object-cover w-full h-full" />
               <div className="absolute -bottom-6 -left-6 bg-muted border border-border text-foreground p-6 rounded-xl">
                 <div className="text-4xl font-bold text-primary">+3</div>
                 <div className="text-muted-foreground">Años</div>
@@ -334,28 +317,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Autoridades */}
-      <section id="autoridades" data-section className="bg-background py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-4">Autoridades</h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Nuestro equipo de dirección y gestión académica
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-8 max-w-3xl mx-auto">
-            {autoridades.map((autoridad, indice) => (
-              <div key={indice} className="text-center">
-                <img src={autoridad.imagen} alt={autoridad.nombre} className="w-24 h-24 rounded-full mx-auto mb-4 object-cover border-2 border-border" />
-                <h4 className="text-lg font-bold text-foreground">{autoridad.nombre}</h4>
-                <p className="text-primary font-medium">{autoridad.rol}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Ubicación */}
       <section id="ubicacion" data-section className="bg-card py-16 sm:py-24 border-t border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -412,23 +373,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Llamada a la acción */}
-      <section className="bg-muted py-24 border-t border-border">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-3xl md:text-4xl font-bold text-foreground mb-6">¿Listo para comenzar tu carrera técnica?</h2>
-          <p className="text-xl text-muted-foreground mb-8">
-            Inscríbete ahora y forma parte del {institucion.nombre}
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Link href="/admision/pre-registro" className="px-8 py-4 bg-primary text-primary-foreground font-semibold rounded-lg hover:bg-primary/90 transition-all">
-              Pre-registro ahora
-            </Link>
-            <Link href="/contacto" className="px-8 py-4 border border-primary text-primary font-semibold rounded-lg hover:bg-primary/10 transition-all">
-              Contáctanos
-            </Link>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

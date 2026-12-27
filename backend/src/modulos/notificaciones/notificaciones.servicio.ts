@@ -9,11 +9,6 @@ export class ServicioNotificaciones {
     return true;
   }
 
-  async notificarPreRegistroAceptado(estudianteId: number, correo: string, nombre: string): Promise<boolean> {
-    this.registrador.log(`Notificación: Pre-registro aceptado para ${nombre} (${correo})`);
-    return true;
-  }
-
   async notificarPagoConfirmado(estudianteId: number, correo: string, nombre: string, monto: number): Promise<boolean> {
     this.registrador.log(`Notificación: Pago confirmado de ${monto} Bs para ${nombre} (${correo})`);
     return true;

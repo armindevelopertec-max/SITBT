@@ -25,6 +25,7 @@ import { RegistroConsentimiento } from '../../entidades/registro-consentimiento.
 import { CrearEstudianteDto } from './dto/crear-estudiante.dto';
 import { ActualizarEstudianteDto } from './dto/actualizar-estudiante.dto';
 import { generarContrasenaTemporal } from '../../comun/contrasenas';
+import { ServicioAuditoria } from '../auditoria/auditoria.servicio';
 
 export interface EstudianteCreadoConUsuario {
   estudiante: Estudiante;
@@ -48,6 +49,7 @@ export class ServicioEstudiantes {
     @InjectRepository(Rol)
     private repositorioRol: Repository<Rol>,
     private fuenteDatos: DataSource,
+    private servicioAuditoria: ServicioAuditoria,
   ) {}
 
   async crear(crearEstudianteDto: CrearEstudianteDto): Promise<EstudianteCreadoConUsuario> {
@@ -216,8 +218,22 @@ export class ServicioEstudiantes {
     return estudiante;
   }
 
-  async actualizar(id: number, actualizarEstudianteDto: ActualizarEstudianteDto): Promise<Estudiante> {
+  async actualizar(id: number, actualizarEstudianteDto: ActualizarEstudianteDto, usuarioId?: number): Promise<Estudiante> {
     const estudiante = await this.obtenerUno(id);
+    const valorAnterior = {
+      codigoInscripcion: estudiante.codigoInscripcion,
+      gestionAdmision: estudiante.gestionAdmision,
+      fechaAdmision: estudiante.fechaAdmision,
+      carreraId: estudiante.carreraId,
+      planEstudioId: estudiante.planEstudioId,
+      numeroFolder: estudiante.numeroFolder,
+      codigoFormulario01: estudiante.codigoFormulario01,
+      numeroTituloBachiller: estudiante.numeroTituloBachiller,
+      fechaTituloBachiller: estudiante.fechaTituloBachiller,
+      estadoMatricula: estudiante.estadoMatricula,
+      origen: estudiante.origen,
+      personaId: estudiante.personaId,
+    };
 
     if (actualizarEstudianteDto.numeroTituloBachiller) {
       const tituloExistente = await this.repositorioEstudiante.findOne({
@@ -238,12 +254,30 @@ export class ServicioEstudiantes {
     }
 
     Object.assign(estudiante, actualizarEstudianteDto);
-    return this.repositorioEstudiante.save(estudiante as any) as any;
+    const guardado = await this.repositorioEstudiante.save(estudiante as any) as any as Estudiante;
+
+    await this.servicioAuditoria.crear({
+      usuarioId,
+      accion: 'ACTUALIZAR_ESTUDIANTE',
+      tabla: 'estudiantes',
+      registroId: id,
+      valorAnterior: JSON.stringify(valorAnterior),
+      valorNuevo: JSON.stringify(actualizarEstudianteDto),
+    });
+
+    return guardado;
   }
 
-  async eliminar(id: number): Promise<void> {
+  async eliminar(id: number, usuarioId?: number): Promise<void> {
     const estudiante = await this.obtenerUno(id);
     const personaId = estudiante.personaId;
+    const resumenEliminado = {
+      id: estudiante.id,
+      codigoInscripcion: estudiante.codigoInscripcion,
+      personaId: estudiante.personaId,
+      carreraId: estudiante.carreraId,
+      estadoMatricula: estudiante.estadoMatricula,
+    };
 
     // Se elimina en una transacción y en orden para respetar las claves foráneas.
     await this.repositorioEstudiante.manager.transaction(async (gestor) => {
@@ -296,6 +330,15 @@ export class ServicioEstudiantes {
       if (!personalAsociado) {
         await gestor.delete(Persona, { id: personaId });
       }
+    });
+
+    await this.servicioAuditoria.crear({
+      usuarioId,
+      accion: 'ELIMINAR_ESTUDIANTE',
+      tabla: 'estudiantes',
+      registroId: id,
+      valorAnterior: JSON.stringify(resumenEliminado),
+      valorNuevo: undefined,
     });
   }
 

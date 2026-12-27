@@ -121,10 +121,10 @@ export const carreras: CarreraPublica[] = [
     area: 'Electrónica y Electricidad',
     titulo: 'Técnico Superior en Autotrónica',
     descripcion:
-      'Especialización en sistemas electrónicos automotrices, diagnóstico computarizado y tecnologías híbridas.',
+      'Forma profesionales con valores, liderazgo y ética profesional, capacitados en electrónica automotriz: reprogramación de centralitas, redes y protocolos de comunicación, inmovilizadores, cajas automáticas y sistemas de seguridad y confort. Diagnostica fallas y realiza mantenimiento de sistemas eléctricos, electrónicos y de inyección con tecnología de diagnóstico.',
     horasCarga: 3600,
     estado: 'activo',
-    imagen: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=800&q=80',
+    imagen: '/autotronica.jpg',
     plan: {
       id: 1,
       numeroRm: 'R.M. 1049/2024',
@@ -140,10 +140,10 @@ export const carreras: CarreraPublica[] = [
     area: 'Mecánica',
     titulo: 'Técnico Superior en Mecánica Automotriz',
     descripcion:
-      'Diagnóstico, mantenimiento y reparación de vehículos automotores con tecnología de punta.',
+      'Forma profesionales con valores, liderazgo y ética profesional, capacitados para diagnosticar, mantener y reparar sistemas automotrices según especificaciones del fabricante. Aplica mantenimiento preventivo, correctivo, proactivo y predictivo en motores a gasolina/diésel y circuitos eléctricos, con normas de seguridad industrial y espíritu emprendedor.',
     horasCarga: 3600,
     estado: 'activo',
-    imagen: 'https://images.unsplash.com/photo-1621905251918-48416bd8575a?w=800&q=80',
+    imagen: '/mecanica-automotriz.jpg',
     plan: {
       id: 2,
       numeroRm: 'R.M. 0210/2024',

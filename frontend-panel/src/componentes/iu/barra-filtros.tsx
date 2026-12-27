@@ -102,6 +102,8 @@ export function BuscadorFiltro({
           value={value ?? ''}
           onChange={(e) => onChange?.(e.target.value)}
           placeholder={placeholder}
+          autoComplete="off"
+          name="busqueda-filtro"
           className={cn(
             ESTILO_CAMPO,
             ALTURA_CAMPO,

@@ -335,6 +335,8 @@ export default function PaginaUsuarios() {
               value={nuevaContrasena}
               onChange={(e) => setNuevaContrasena(e.target.value)}
               placeholder="Nueva contraseña"
+              autoComplete="new-password"
+              name="nueva-contrasena-usuario"
             />
           </div>
           <div className="flex justify-end gap-3 pt-4">

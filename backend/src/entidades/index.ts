@@ -35,6 +35,5 @@ export * from './registro-auditoria.entidad';
 export * from './apoderado.entidad';
 export * from './referencia.entidad';
 export * from './documento-estudiante.entidad';
-export { SolicitudAdmision, EstadoAdmision, OrigenAdmision } from './solicitud-admision.entidad';
 export { RegistroConsentimiento, TipoConsentimiento } from './registro-consentimiento.entidad';
 export { DocumentoEmitido, TipoDocumento, EstadoDocumento } from './documento-emitido.entidad';
