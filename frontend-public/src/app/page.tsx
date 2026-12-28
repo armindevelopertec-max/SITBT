@@ -206,7 +206,7 @@ export default function HomePage() {
               </Link>
             </div>
             <div className="relative">
-              <img src="/instituto.jpeg" alt="Instituto Técnico de Bolivia" className="rounded-2xl object-cover w-full h-full" />
+              <img src="/images/ok.jpeg" alt="Instituto Técnico de Bolivia" className="rounded-2xl object-cover w-full h-full" />
               {/* Sombreado degradado claro -> oscuro sobre la foto */}
               <div className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-b from-white/45 via-slate-900/45 to-[#070B14]/90" />
               <div className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-slate-950/25 via-transparent to-slate-950/25" />
