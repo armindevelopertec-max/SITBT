@@ -96,6 +96,9 @@ export class CargoEstudiante {
   @Column({ name: 'conciliado_en', type: 'timestamptz', nullable: true })
   conciliadoEn?: Date | null;
 
+  @Column({ name: 'clave_generacion', type: 'varchar', length: 120, nullable: true })
+  claveGeneracion?: string | null;
+
   @Column({ name: 'creado_por', type: 'int', nullable: true })
   creadoPor?: number | null;
 

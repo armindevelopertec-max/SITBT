@@ -17,6 +17,7 @@ import {
 } from '../../entidades/cierre-periodo.entidad';
 import { CrearGestionDto } from './dto/crear-gestion.dto';
 import { ActualizarGestionDto } from './dto/actualizar-gestion.dto';
+import { ServicioFinanzas } from '../finanzas/finanzas.servicio';
 import {
   CrearPeriodoDto,
   ActualizarPeriodoDto,
@@ -35,6 +36,7 @@ export class ServicioGestiones {
     @InjectRepository(CierrePeriodo)
     private readonly repositorioCierre: Repository<CierrePeriodo>,
     private readonly fuenteDatos: DataSource,
+    private readonly servicioFinanzas: ServicioFinanzas,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -447,7 +449,19 @@ export class ServicioGestiones {
       });
     });
 
-    return this.obtenerPeriodo(periodoId);
+    const periodoAbierto = await this.obtenerPeriodo(periodoId);
+    // Generación automática e idempotente de cargos semestrales para estudiantes habilitados.
+    try {
+      await this.servicioFinanzas.generarCargosSemestrales(
+        periodoAbierto.gestion.anio,
+        periodoAbierto.numero,
+        { actorId: usuarioId ?? null },
+      );
+    } catch (e) {
+      // No bloquea la apertura del período si la generación falla; queda auditable por logs.
+      console.error('Error generando cargos semestrales automáticos:', e);
+    }
+    return periodoAbierto;
   }
 
   /** Reabre un período cerrado, con motivo y acta. */

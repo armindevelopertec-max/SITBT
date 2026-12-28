@@ -150,6 +150,18 @@ export class ControladorFinanzas {
     return this.servicio.cambiarEstadoLiquidacion(id, dto, contextoReq(req));
   }
 
+  @Post('admision/paquete-ingreso')
+  @ApiOperation({ summary: 'Generar paquete de ingreso (admisión + matrícula sem.1) idempotente' })
+  generarPaqueteIngreso(@Body() body: { estudianteId: number; gestion: string }, @Req() req: any) {
+    return this.servicio.generarPaqueteIngreso(Number(body.estudianteId), String(body.gestion), contextoReq(req));
+  }
+
+  @Post('periodos/generar-cargos-semestrales')
+  @ApiOperation({ summary: 'Generar cargos semestrales pendientes para estudiantes habilitados (idempotente)' })
+  generarCargosSemestrales(@Body() body: { gestion: string; periodo: string }, @Req() req: any) {
+    return this.servicio.generarCargosSemestrales(String(body.gestion), String(body.periodo), contextoReq(req));
+  }
+
   // ---- Reportes / exportación ----
 
   @Get('reportes/cartera-morosa')

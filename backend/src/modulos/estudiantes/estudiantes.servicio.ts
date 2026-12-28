@@ -161,7 +161,8 @@ export class ServicioEstudiantes {
       .createQueryBuilder('estudiante')
       .leftJoinAndSelect('estudiante.persona', 'persona')
       .leftJoinAndSelect('estudiante.carrera', 'carrera')
-      .leftJoinAndSelect('estudiante.plan_estudio', 'plan_estudio');
+      .leftJoinAndSelect('estudiante.plan_estudio', 'plan_estudio')
+      .leftJoinAndSelect('estudiante.periodoIngreso', 'periodoIngreso');
 
     if (estado) {
       consulta.andWhere('estudiante.estado = :estado', { estado });
@@ -199,7 +200,7 @@ export class ServicioEstudiantes {
   async obtenerUno(id: number): Promise<Estudiante> {
     const estudiante = await this.repositorioEstudiante.findOne({
       where: { id },
-      relations: ['persona', 'carrera', 'plan_estudio'],
+      relations: ['persona', 'carrera', 'plan_estudio', 'periodoIngreso'],
     });
     if (!estudiante) {
       throw new NotFoundException(`Estudiante con ID ${id} no encontrado`);
@@ -210,7 +211,7 @@ export class ServicioEstudiantes {
   async buscarPorCodigoInscripcion(codigo: string): Promise<Estudiante> {
     const estudiante = await this.repositorioEstudiante.findOne({
       where: { codigoInscripcion: codigo },
-      relations: ['persona', 'carrera', 'plan_estudio'],
+      relations: ['persona', 'carrera', 'plan_estudio', 'periodoIngreso'],
     });
     if (!estudiante) {
       throw new NotFoundException(`Estudiante con código de inscripción ${codigo} no encontrado`);

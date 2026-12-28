@@ -4,12 +4,13 @@ import { CargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
 import { AbonoCargo } from '../../entidades/abono-cargo.entidad';
 import { LiquidacionPersonal } from '../../entidades/liquidacion-personal.entidad';
 import { RegistroAuditoria } from '../../entidades/registro-auditoria.entidad';
+import { Estudiante } from '../../entidades/estudiante.entidad';
 import { ControladorFinanzas } from './finanzas.controlador';
 import { ServicioFinanzas } from './finanzas.servicio';
 import { PUENTE_FISCAL } from './puente-fiscal/puente-fiscal.interface';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CargoEstudiante, AbonoCargo, LiquidacionPersonal, RegistroAuditoria])],
+  imports: [TypeOrmModule.forFeature([CargoEstudiante, AbonoCargo, LiquidacionPersonal, RegistroAuditoria, Estudiante])],
   controllers: [ControladorFinanzas],
   providers: [
     ServicioFinanzas,

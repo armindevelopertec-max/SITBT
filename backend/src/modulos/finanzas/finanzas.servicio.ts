@@ -16,6 +16,8 @@ import {
   LiquidacionPersonal,
 } from '../../entidades/liquidacion-personal.entidad';
 import { RegistroAuditoria } from '../../entidades/registro-auditoria.entidad';
+import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
+import { Periodo } from '../../entidades/periodo.entidad';
 import { CrearCargoEstudianteDto } from './dto/crear-cargo.dto';
 import { AnularAbonoDto, RegistrarAbonoCargoDto } from './dto/registrar-abono.dto';
 import { CambiarEstadoLiquidacionDto, CrearLiquidacionPersonalDto } from './dto/liquidacion-personal.dto';
@@ -49,8 +51,31 @@ export class ServicioFinanzas {
     private readonly repoLiquidacion: Repository<LiquidacionPersonal>,
     @InjectRepository(RegistroAuditoria)
     private readonly repoAuditoria: Repository<RegistroAuditoria>,
+    @InjectRepository(Estudiante)
+    private readonly repoEstudiante: Repository<Estudiante>,
     private readonly dataSource: DataSource,
   ) {}
+
+  private async obtenerEstudianteActivoParaCobro(manager: any, estudianteId: number): Promise<Estudiante> {
+    const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
+    if (!estudiante) throw new NotFoundException(`Estudiante ${estudianteId} no encontrado`);
+    const bloqueadosMatricula = [
+      EstadoMatriculaEstudiante.PRE_REGISTRO,
+      EstadoMatriculaEstudiante.RECHAZADO,
+      EstadoMatriculaEstudiante.RETIRADO,
+    ];
+    if (bloqueadosMatricula.includes(estudiante.estadoMatricula)) {
+      throw new BadRequestException(
+        `No se puede registrar cobro: el estudiante está en estado "${estudiante.estadoMatricula}" (requiere APTO_PARA_INSCRIPCION/verificado y no estar retirado/rechazado).`,
+      );
+    }
+    if ([EstadoEstudiante.BAJA, EstadoEstudiante.CONGELADO].includes(estudiante.estado)) {
+      throw new BadRequestException(
+        `No se puede registrar cobro: el estudiante está INACTIVO (${estudiante.estado}). Reactívelo antes de continuar.`,
+      );
+    }
+    return estudiante;
+  }
 
   private async auditar(
     manager: Repository<RegistroAuditoria> | any,
@@ -87,6 +112,7 @@ export class ServicioFinanzas {
     const montoNeto = redondearBs(montoOriginal - descuento);
 
     return this.dataSource.transaction(async (manager) => {
+      await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
       const cargo = manager.create(CargoEstudiante, {
         estudianteId: dto.estudianteId,
         periodoId: dto.periodoId ?? null,
@@ -189,6 +215,7 @@ export class ServicioFinanzas {
       if (cargo.estado === EstadoCargoEstudiante.ANULADO) {
         throw new BadRequestException('No se puede abonar a un cargo anulado.');
       }
+      await this.obtenerEstudianteActivoParaCobro(manager, cargo.estudianteId);
 
       const saldoActual = aNumero(cargo.saldo);
       const monto = redondearBs(dto.monto);
@@ -199,15 +226,23 @@ export class ServicioFinanzas {
         );
       }
 
+      const estadoAbono = dto.estado ?? EstadoAbonoCargo.CONFIRMADO;
+      if (estadoAbono === EstadoAbonoCargo.ANULADO) {
+        throw new BadRequestException('No se puede registrar un abono como ANULADO; use la anulación.');
+      }
+
       const abono = manager.create(AbonoCargo, {
         cargoId: cargo.id,
         estudianteId: cargo.estudianteId,
         monto: formatearMonto(monto),
         metodoPago: dto.metodoPago,
         referenciaPago: dto.referenciaPago?.trim() ?? null,
+        reciboInterno: (dto as any).reciboInterno?.trim() ?? null,
+        nroFacturaExterna: (dto as any).nroFacturaExterna?.trim() ?? null,
+        fechaEmisionFactura: (dto as any).fechaEmisionFactura ?? null,
         comprobanteUrl: dto.comprobanteUrl?.trim() ?? null,
         fechaPago: dto.fechaPago ? new Date(dto.fechaPago) : new Date(),
-        estado: EstadoAbonoCargo.REGISTRADO,
+        estado: estadoAbono,
         claveIdempotencia: clave,
         registradoPor: ctx.actorId ?? null,
       } as any);
@@ -216,7 +251,6 @@ export class ServicioFinanzas {
       try {
         guardado = await manager.save(AbonoCargo, abono);
       } catch (e: any) {
-        // Carrera por idempotencia: si otro request insertó la misma clave, devolvemos el existente.
         if (clave && e?.code === '23505') {
           const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
           if (existente) return { abono: existente, idempotente: true };
@@ -224,13 +258,16 @@ export class ServicioFinanzas {
         throw e;
       }
 
-      const nuevoPagado = redondearBs(aNumero(cargo.montoPagado) + monto);
-      const nuevoSaldo = redondearBs(aNumero(cargo.montoNeto) - nuevoPagado);
       const antes = { montoPagado: cargo.montoPagado, saldo: cargo.saldo, estado: cargo.estado };
-      cargo.montoPagado = formatearMonto(nuevoPagado);
-      cargo.saldo = formatearMonto(Math.max(0, nuevoSaldo));
-      cargo.estado = this.recalcularEstadoCargo(cargo);
-      await manager.save(CargoEstudiante, cargo);
+      if (estadoAbono !== EstadoAbonoCargo.PENDIENTE) {
+        const nuevoPagado = redondearBs(aNumero(cargo.montoPagado) + monto);
+        const nuevoSaldo = redondearBs(aNumero(cargo.montoNeto) - nuevoPagado);
+        cargo.montoPagado = formatearMonto(nuevoPagado);
+        cargo.saldo = formatearMonto(Math.max(0, nuevoSaldo));
+        cargo.estado = this.recalcularEstadoCargo(cargo);
+        await manager.save(CargoEstudiante, cargo);
+        await this.recalcularEstadoIngreso(manager, cargo.estudianteId, cargo.gestion);
+      }
 
       await this.auditar(manager, {
         accion: 'REGISTRAR_ABONO_CARGO',
@@ -268,19 +305,19 @@ export class ServicioFinanzas {
       abono.anuladoEn = new Date();
       await manager.save(AbonoCargo, abono);
 
-      // Recalcular saldo del cargo excluyendo abonos anulados.
-      const activos = await manager.find(AbonoCargo, {
-        where: { cargoId: cargo.id, estado: EstadoAbonoCargo.REGISTRADO } as any,
-      });
-      const conciliados = await manager.find(AbonoCargo, {
-        where: { cargoId: cargo.id, estado: EstadoAbonoCargo.CONCILIADO } as any,
-      });
-      const totalPagado = redondearBs([...activos, ...conciliados].reduce((s, a) => s + aNumero(a.monto), 0));
+      // Recalcular saldo del cargo excluyendo abonos anulados/pendientes.
+      const abonosCargo = await manager.find(AbonoCargo, { where: { cargoId: cargo.id } as any });
+      const totalPagado = redondearBs(
+        abonosCargo
+          .filter((a: any) => [EstadoAbonoCargo.REGISTRADO, EstadoAbonoCargo.CONFIRMADO, EstadoAbonoCargo.CONCILIADO].includes(a.estado))
+          .reduce((s: number, a: any) => s + aNumero(a.monto), 0),
+      );
       const nuevoSaldo = redondearBs(aNumero(cargo.montoNeto) - totalPagado);
       cargo.montoPagado = formatearMonto(totalPagado);
       cargo.saldo = formatearMonto(Math.max(0, nuevoSaldo));
       cargo.estado = this.recalcularEstadoCargo(cargo);
       await manager.save(CargoEstudiante, cargo);
+      await this.recalcularEstadoIngreso(manager, cargo.estudianteId, cargo.gestion);
 
       await this.auditar(manager, {
         accion: 'ANULAR_ABONO_CARGO',
@@ -460,6 +497,7 @@ export class ServicioFinanzas {
         const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
         if (existente) return { abono: existente, idempotente: true };
       }
+      await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
       const descuento = redondearBs(dto.descuento ?? 0);
       const montoOriginal = redondearBs(dto.monto);
       if (montoOriginal <= 0) throw new BadRequestException('El monto debe ser mayor a 0.');
@@ -490,15 +528,19 @@ export class ServicioFinanzas {
         monto: formatearMonto(neto),
         metodoPago: dto.metodoPago,
         referenciaPago: dto.referenciaPago?.trim() ?? null,
+        reciboInterno: (dto as any).reciboInterno?.trim() ?? null,
+        nroFacturaExterna: (dto as any).nroFacturaExterna?.trim() ?? null,
+        fechaEmisionFactura: (dto as any).fechaEmisionFactura ?? null,
         comprobanteUrl: dto.comprobanteUrl?.trim() ?? null,
         fechaPago: dto.fechaPago ? new Date(dto.fechaPago) : new Date(),
-        estado: EstadoAbonoCargo.REGISTRADO,
+        estado: EstadoAbonoCargo.CONFIRMADO,
         claveIdempotencia: clave,
         registradoPor: ctx.actorId ?? null,
       } as any);
 
       try {
         const abonoGuardado = await manager.save(AbonoCargo, abono);
+        await this.recalcularEstadoIngreso(manager, dto.estudianteId, dto.gestion.trim());
         await this.auditar(manager, {
           accion: 'COBRO_INMEDIATO',
           tabla: 'cargos_estudiante',
@@ -514,6 +556,143 @@ export class ServicioFinanzas {
         }
         throw e;
       }
+    });
+  }
+
+  private async recalcularEstadoIngreso(manager: any, estudianteId: number, gestion: string) {
+    const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
+    if (!estudiante) return;
+    // Solo aplica a estudiantes en flujo de ingreso de esa gestión.
+    if (estudiante.gestionAdmision !== gestion) return;
+    if (![EstadoMatriculaEstudiante.VERIFICADO, EstadoMatriculaEstudiante.PAGO_PARCIAL, EstadoMatriculaEstudiante.PRE_REGISTRO].includes(estudiante.estadoMatricula)) {
+      return; // ya matriculado/egresado/rechazado/retirado: no tocar
+    }
+
+    const cargosIngreso = await manager.find(CargoEstudiante, {
+      where: [
+        { estudianteId, gestion, tipo: 'MATRICULA' as any },
+        { estudianteId, gestion, tipo: 'MENSUALIDAD' as any, periodoCodigo: 'I' },
+      ],
+    });
+
+    // Consideramos los cargos del paquete de ingreso (claves generacion ingreso)
+    const paquete = cargosIngreso.filter((c: any) => typeof c.claveGeneracion === 'string' && c.claveGeneracion.startsWith(`ingreso:${estudianteId}:${gestion}:`));
+    const relevantes = paquete.length > 0 ? paquete : cargosIngreso.filter((c: any) => c.tipo === 'MATRICULA' || (c.tipo === 'MENSUALIDAD' && c.periodoCodigo === 'I'));
+    if (relevantes.length === 0) return;
+
+    const pagados = relevantes.filter((c: any) => c.estado === EstadoCargoEstudiante.PAGADO).length;
+    const total = relevantes.length;
+    let nuevoEstado = estudiante.estadoMatricula;
+    if (pagados === 0) nuevoEstado = EstadoMatriculaEstudiante.VERIFICADO;
+    else if (pagados < total) nuevoEstado = EstadoMatriculaEstudiante.PAGO_PARCIAL;
+    else nuevoEstado = EstadoMatriculaEstudiante.MATRICULADO;
+
+    if (nuevoEstado !== estudiante.estadoMatricula) {
+      const antes = { estadoMatricula: estudiante.estadoMatricula };
+      estudiante.estadoMatricula = nuevoEstado;
+      await manager.save(Estudiante, estudiante);
+      await this.auditar(manager, {
+        accion: 'CAMBIO_ESTADO_MATRICULA_AUTOMATICO',
+        tabla: 'estudiantes',
+        registroId: estudiante.id,
+        valorAnterior: antes,
+        valorNuevo: { estadoMatricula: nuevoEstado, gestion },
+        motivo: 'Recalculado por estado de cargos de ingreso',
+      });
+    }
+  }
+
+  async generarPaqueteIngreso(estudianteId: number, gestion: string, ctx: ContextoAuditoria = {}) {
+    return this.dataSource.transaction(async (manager) => {
+      const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
+      if (!estudiante) throw new NotFoundException(`Estudiante ${estudianteId} no encontrado`);
+      if (![EstadoMatriculaEstudiante.VERIFICADO, EstadoMatriculaEstudiante.PAGO_PARCIAL].includes(estudiante.estadoMatricula)) {
+        throw new BadRequestException('Solo se puede generar el paquete de ingreso para estudiantes APTO_PARA_INSCRIPCION/verificado (o en pago parcial).');
+      }
+      if ([EstadoEstudiante.BAJA, EstadoEstudiante.CONGELADO].includes(estudiante.estado)) {
+        throw new BadRequestException('El estudiante está inactivo.');
+      }
+
+      const defs = [
+        { clave: `ingreso:${estudianteId}:${gestion}:admision`, tipo: 'MATRICULA' as any, concepto: 'Pago único de admisión', monto: '0.00' },
+        { clave: `ingreso:${estudianteId}:${gestion}:matricula-sem-1`, tipo: 'MENSUALIDAD' as any, concepto: 'Matrícula Semestre 1', monto: '0.00', periodoCodigo: 'I' },
+      ];
+      const creados: any[] = [];
+      for (const def of defs) {
+        const existente = await manager.findOne(CargoEstudiante, { where: { claveGeneracion: def.clave } as any });
+        if (existente) { creados.push(existente); continue; }
+        const cargo = manager.create(CargoEstudiante, {
+          estudianteId,
+          gestion,
+          periodoCodigo: (def as any).periodoCodigo ?? 'I',
+          concepto: def.concepto,
+          tipo: def.tipo,
+          descripcion: 'Generado automáticamente por admisión',
+          montoOriginal: def.monto,
+          descuento: '0.00',
+          montoNeto: def.monto,
+          montoPagado: '0.00',
+          saldo: def.monto,
+          moneda: 'BOB',
+          estado: EstadoCargoEstudiante.PENDIENTE,
+          claveGeneracion: def.clave,
+          creadoPor: ctx.actorId ?? null,
+        } as any);
+        creados.push(await manager.save(CargoEstudiante, cargo));
+      }
+      await this.auditar(manager, {
+        accion: 'GENERAR_PAQUETE_INGRESO',
+        tabla: 'cargos_estudiante',
+        registroId: estudianteId,
+        valorNuevo: { gestion, cargos: creados.map((c: any) => c.id) },
+        ctx,
+      });
+      return { estudianteId, gestion, cargos: creados };
+    });
+  }
+
+  async generarCargosSemestrales(gestion: string, periodoCodigo: string, ctx: ContextoAuditoria = {}) {
+    return this.dataSource.transaction(async (manager) => {
+      // Estudiantes habilitados: matriculado/verificado/pago_parcial activos (no baja/congelado, no retirado)
+      const estudiantes = await manager.find(Estudiante, {
+        where: [
+          { estadoMatricula: EstadoMatriculaEstudiante.MATRICULADO, estado: EstadoEstudiante.ACTIVO },
+          { estadoMatricula: EstadoMatriculaEstudiante.PAGO_PARCIAL, estado: EstadoEstudiante.ACTIVO },
+        ],
+      });
+      let creados = 0;
+      for (const est of estudiantes) {
+        const clave = `semestral:${est.id}:${gestion}:${periodoCodigo}`;
+        const existe = await manager.findOne(CargoEstudiante, { where: { claveGeneracion: clave } as any });
+        if (existe) continue;
+        const cargo = manager.create(CargoEstudiante, {
+          estudianteId: est.id,
+          gestion,
+          periodoCodigo,
+          concepto: `Matrícula semestral ${periodoCodigo}/${gestion}`,
+          tipo: 'MENSUALIDAD' as any,
+          descripcion: 'Generado automáticamente al abrir periodo',
+          montoOriginal: '0.00',
+          descuento: '0.00',
+          montoNeto: '0.00',
+          montoPagado: '0.00',
+          saldo: '0.00',
+          moneda: 'BOB',
+          estado: EstadoCargoEstudiante.PENDIENTE,
+          claveGeneracion: clave,
+          creadoPor: ctx.actorId ?? null,
+        } as any);
+        await manager.save(CargoEstudiante, cargo);
+        creados++;
+      }
+      await this.auditar(manager, {
+        accion: 'GENERAR_CARGOS_SEMESTRALES',
+        tabla: 'cargos_estudiante',
+        registroId: null,
+        valorNuevo: { gestion, periodoCodigo, creados },
+        ctx,
+      });
+      return { gestion, periodoCodigo, estudiantesConsiderados: estudiantes.length, cargosCreados: creados };
     });
   }
 

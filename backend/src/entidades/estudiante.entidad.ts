@@ -22,8 +22,10 @@ export enum EstadoEstudiante {
 }
 
 export enum EstadoMatriculaEstudiante {
-  PRE_REGISTRO = 'pre_registro',
-  VERIFICADO = 'verificado',
+  PRE_REGISTRO = 'pre_registro', // EN_REVISION
+  VERIFICADO = 'verificado', // APTO_PARA_INSCRIPCION
+  RECHAZADO = 'rechazado',
+  PAGO_PARCIAL = 'pago_parcial',
   MATRICULADO = 'matriculado',
   EGRESADO = 'egresado',
   RETIRADO = 'retirado',

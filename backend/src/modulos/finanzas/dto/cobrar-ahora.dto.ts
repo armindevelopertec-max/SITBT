@@ -16,5 +16,8 @@ export class CobrarAhoraDto {
   @ApiPropertyOptional() @IsOptional() @IsString() comprobanteUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() fechaPago?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() fechaVencimiento?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(60) reciboInterno?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) nroFacturaExterna?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() fechaEmisionFactura?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) claveIdempotencia?: string;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
 import { Boton } from '@/componentes/iu/boton';
@@ -72,6 +73,14 @@ const varianteCargo: Record<string, 'advertencia' | 'exito' | 'error' | 'secunda
   PENDIENTE: 'advertencia', PARCIAL: 'contorno', PAGADO: 'exito', VENCIDO: 'error', ANULADO: 'secundario',
 };
 const etiquetasTipoCargo: Record<string, string> = { MATRICULA: 'Matrícula', MENSUALIDAD: 'Mensualidad', CERTIFICADO: 'Certificado', RECARGO: 'Recargo', BECA_DESCUENTO: 'Beca/Descuento' };
+function fechaLocalHoy() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 const etiquetasMetodo: Record<string, string> = { QR: 'QR', TRANSFERENCIA: 'Transferencia', DEPOSITO_BANCARIO: 'Depósito bancario', EFECTIVO: 'Efectivo' };
 const etiquetasEstadoAbono: Record<string, string> = { REGISTRADO: 'Registrado', CONCILIADO: 'Conciliado', ANULADO: 'Anulado' };
 
@@ -89,7 +98,7 @@ export default function PaginaCobranzas() {
   // modal crear cargo
   const [modalCargo, setModalCargo] = useState(false);
   const [modalCobro, setModalCobro] = useState(false);
-  const [formCobro, setFormCobro] = useState({ gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', fechaPago: new Date().toISOString().slice(0, 10) });
+  const [formCobro, setFormCobro] = useState({ gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
   const [guardando, setGuardando] = useState(false);
   const [errorModal, setErrorModal] = useState<string | null>(null);
   const [busquedaEstudiante, setBusquedaEstudiante] = useState('');
@@ -104,7 +113,7 @@ export default function PaginaCobranzas() {
   // detalle / abono
   const [cargoDetalle, setCargoDetalle] = useState<Cargo | null>(null);
   const [modalDetalle, setModalDetalle] = useState(false);
-  const [formAbono, setFormAbono] = useState({ monto: '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: new Date().toISOString().slice(0, 10) });
+  const [formAbono, setFormAbono] = useState({ monto: '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: fechaLocalHoy() });
   const [abonoAnular, setAbonoAnular] = useState<Abono | null>(null);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
 
@@ -117,11 +126,49 @@ export default function PaginaCobranzas() {
   const [formLiq, setFormLiq] = useState({ personalId: '', gestion: new Date().getFullYear().toString(), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
   const [personalLista, setPersonalLista] = useState<any[]>([]);
 
+  const searchParams = useSearchParams();
+  const preseleccionAplicada = useRef(false);
   useEffect(() => { cargarGestiones(); }, []);
   useEffect(() => { if (tab === 'cargos') cargarCargos(); if (tab === 'morosidad') cargarMorosidad(); if (tab === 'liquidaciones') cargarLiquidaciones(); }, [tab, filtroGestion, filtroEstado]);
 
+  useEffect(() => {
+    const estudianteId = searchParams.get('estudianteId');
+    if (!estudianteId || preseleccionAplicada.current) return;
+    preseleccionAplicada.current = true;
+    (async () => {
+      try {
+        const r = await api.get(`/estudiantes/${estudianteId}`);
+        const est = r.data?.datos || r.data;
+        if (est) {
+          setEstudianteSel(est);
+          setBusquedaEstudiante(`${est.persona?.nombres || ''} ${est.persona?.apellidoPaterno || ''}`.trim());
+          const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
+          const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
+          setFormCobro((f: any) => ({
+            ...f,
+            gestion: actual?.anio || f.gestion || new Date().getFullYear().toString(),
+            periodo: periodoAbierto?.numero || f.periodo || 'I',
+          }));
+          setErrorModal(null);
+          setModalCobro(true);
+        }
+      } catch { /* noop */ }
+    })();
+  }, [searchParams, gestiones]);
+
   const cargarGestiones = async () => {
-    try { const r = await api.get('/gestiones'); setGestiones(r.data.datos || r.data || []); } catch { /* noop */ }
+    try {
+      const r = await api.get('/gestiones');
+      const lista = r.data.datos || r.data || [];
+      setGestiones(lista);
+      const actual = lista.find((g: any) => g.esActual) || lista.find((g: any) => g.estado === 'abierta');
+      const periodoAbierto = (actual?.periodos || []).find((p: any) => p.estado === 'abierto');
+      if (actual?.anio) {
+        setFormCargo((f: any) => ({ ...f, gestion: f.gestion || actual.anio, periodo: f.periodo || periodoAbierto?.numero || f.periodo }));
+        setFormCobro((f: any) => ({ ...f, gestion: f.gestion || actual.anio, periodo: f.periodo || periodoAbierto?.numero || f.periodo }));
+        setFormLiq((f: any) => ({ ...f, gestion: f.gestion || actual.anio }));
+      }
+    } catch { /* noop */ }
   };
 
   const cargarCargos = async () => {
@@ -167,7 +214,9 @@ export default function PaginaCobranzas() {
 
   const abrirNuevoCargo = () => {
     setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
-    setFormCargo({ gestion: filtroGestion || new Date().getFullYear().toString(), periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '' });
+    const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
+    const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
+    setFormCargo({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '' });
     setErrorModal(null); setModalCargo(true);
   };
 
@@ -198,7 +247,7 @@ export default function PaginaCobranzas() {
       setCargando(true);
       const r = await api.get(`/finanzas/cargos/${cargo.id}`);
       setCargoDetalle(r.data);
-      setFormAbono({ monto: r.data.saldo ?? '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: new Date().toISOString().slice(0, 10) });
+      setFormAbono({ monto: r.data.saldo ?? '', metodoPago: 'EFECTIVO', referenciaPago: '', comprobanteUrl: '', fechaPago: fechaLocalHoy() });
       setErrorModal(null);
       setModalDetalle(true);
     } catch (e) { setError(mensajeDeError(e, 'No se pudo cargar el detalle')); }
@@ -228,6 +277,32 @@ export default function PaginaCobranzas() {
     finally { setGuardando(false); }
   };
 
+  const imprimirRecibo = (cargo: Cargo, abono: Abono) => {
+    const estudiante = nombreEstudiante(cargo.estudiante);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Recibo interno</title>
+      <style>body{font-family:Arial,sans-serif;padding:24px;color:#111} .box{border:1px solid #333;padding:20px;max-width:720px;margin:0 auto} h1{margin:0 0 4px;font-size:20px} .no-fiscal{background:#fff3cd;border:2px solid #b45309;color:#92400e;padding:10px;font-weight:bold;text-align:center;margin:12px 0} table{width:100%;border-collapse:collapse;margin-top:12px} td{padding:6px;border-bottom:1px solid #ddd} .muted{color:#555}</style>
+    </head><body><div class="box">
+      <h1>Recibo interno de cobro</h1>
+      <div class="muted">Instituto Tecnológico Boliviana de Tecnología</div>
+      <div class="no-fiscal">NO ES FACTURA FISCAL — COMPROBANTE INTERNO SIN VALOR TRIBUTARIO</div>
+      <table>
+        <tr><td><b>Recibo interno</b></td><td>${abono.id ? `RI-${abono.id}` : '-'}</td></tr>
+        <tr><td><b>Estudiante</b></td><td>${estudiante} (${cargo.estudiante?.codigoInscripcion || ''})</td></tr>
+        <tr><td><b>Concepto</b></td><td>${cargo.concepto} (${cargo.gestion}${cargo.periodoCodigo ? ' - ' + cargo.periodoCodigo : ''})</td></tr>
+        <tr><td><b>Monto</b></td><td>Bs. ${Number(abono.monto).toFixed(2)}</td></tr>
+        <tr><td><b>Método</b></td><td>${etiquetasMetodo[abono.metodoPago] || abono.metodoPago}</td></tr>
+        <tr><td><b>Fecha pago</b></td><td>${new Date(abono.fechaPago).toLocaleString('es-BO')}</td></tr>
+        <tr><td><b>Referencia</b></td><td>${abono.referenciaPago || '-'}</td></tr>
+        <tr><td><b>N° factura externa</b></td><td>${(abono as any).nroFacturaExterna || '-'}</td></tr>
+        <tr><td><b>Fecha emisión factura ext.</b></td><td>${(abono as any).fechaEmisionFactura || '-'}</td></tr>
+        <tr><td><b>Estado</b></td><td>${etiquetasEstadoAbono[abono.estado] || abono.estado}</td></tr>
+      </table>
+      <p class="muted" style="margin-top:16px;font-size:12px">Documento interno para control/cobranza. Si corresponde factura fiscal, se emite por separado (cruce manual).</p>
+    </div><script>window.print()</script></body></html>`;
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (w) { w.document.write(html); w.document.close(); }
+  };
+
   const anularAbono = async () => {
     if (!abonoAnular || !cargoDetalle) return;
     if (!motivoAnulacion.trim()) { alert('Ingresa el motivo de anulación.'); return; }
@@ -244,7 +319,9 @@ export default function PaginaCobranzas() {
 
   const abrirCobroAhora = () => {
     setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
-    setFormCobro({ gestion: filtroGestion || new Date().getFullYear().toString(), periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', fechaPago: new Date().toISOString().slice(0, 10) });
+    const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
+    const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
+    setFormCobro({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
     setErrorModal(null); setModalCobro(true);
   };
 
@@ -263,6 +340,9 @@ export default function PaginaCobranzas() {
         descuento: Number(formCobro.descuento || 0),
         metodoPago: formCobro.metodoPago,
         referenciaPago: formCobro.referenciaPago || undefined,
+        reciboInterno: (formCobro as any).reciboInterno || undefined,
+        nroFacturaExterna: (formCobro as any).nroFacturaExterna || undefined,
+        fechaEmisionFactura: (formCobro as any).fechaEmisionFactura || undefined,
         fechaPago: formCobro.fechaPago ? new Date(formCobro.fechaPago).toISOString() : undefined,
         claveIdempotencia: `cobro-${estudianteSel.id}-${Date.now()}`,
       });
@@ -279,7 +359,7 @@ export default function PaginaCobranzas() {
 
   const abrirNuevaLiquidacion = async () => {
     await cargarPersonal();
-    setFormLiq({ personalId: '', gestion: filtroGestion || new Date().getFullYear().toString(), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
+    setFormLiq({ personalId: '', gestion: filtroGestion || (gestiones.find((g:any)=>g.esActual)?.anio || gestiones.find((g:any)=>g.estado==='abierta')?.anio || new Date().getFullYear().toString()), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
     setErrorModal(null); setModalLiq(true);
   };
 
@@ -520,8 +600,8 @@ export default function PaginaCobranzas() {
             <Entrada etiqueta="Fecha vencimiento" type="date" value={formCargo.fechaVencimiento} onChange={(e) => setFormCargo({ ...formCargo, fechaVencimiento: e.target.value })} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Selector etiqueta="Gestión *" value={formCargo.gestion} onChange={(e) => setFormCargo({ ...formCargo, gestion: e.target.value })} opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} placeholder="Seleccionar..." />
-            <Selector etiqueta="Periodo" value={formCargo.periodo} onChange={(e) => setFormCargo({ ...formCargo, periodo: e.target.value })} opciones={[{ value: 'I', etiqueta: 'I' }, { value: 'II', etiqueta: 'II' }]} />
+            <Entrada etiqueta="Gestión *" value={formCargo.gestion} disabled />
+            <Entrada etiqueta="Periodo (abierto)" value={formCargo.periodo} disabled />
           </div>
           <div><label className="mb-1 block text-sm font-medium text-foreground">Descripción</label><AreaTexto value={formCargo.descripcion} onChange={(e) => setFormCargo({ ...formCargo, descripcion: e.target.value })} placeholder="Observaciones..." /></div>
           {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
@@ -572,10 +652,14 @@ export default function PaginaCobranzas() {
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Selector etiqueta="Método *" value={formCobro.metodoPago} onChange={(e) => setFormCobro({ ...formCobro, metodoPago: e.target.value })} opciones={Object.entries(etiquetasMetodo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
-            <Selector etiqueta="Gestión *" value={formCobro.gestion} onChange={(e) => setFormCobro({ ...formCobro, gestion: e.target.value })} opciones={gestiones.map((g: any) => ({ value: g.anio, etiqueta: g.anio }))} placeholder="Seleccionar..." />
-            <Selector etiqueta="Periodo" value={formCobro.periodo} onChange={(e) => setFormCobro({ ...formCobro, periodo: e.target.value })} opciones={[{ value: 'I', etiqueta: 'I' }, { value: 'II', etiqueta: 'II' }]} />
+            <Entrada etiqueta="Gestión *" value={formCobro.gestion} disabled />
+            <Entrada etiqueta="Periodo (abierto)" value={formCobro.periodo} disabled />
           </div>
-          <Entrada etiqueta="Referencia (opcional)" value={formCobro.referenciaPago} onChange={(e) => setFormCobro({ ...formCobro, referenciaPago: e.target.value })} placeholder="Nro. recibo / transacción" />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Entrada etiqueta="Referencia" value={formCobro.referenciaPago} onChange={(e) => setFormCobro({ ...formCobro, referenciaPago: e.target.value })} placeholder="Transacción" />
+            <Entrada etiqueta="Recibo interno (NO fiscal)" value={(formCobro as any).reciboInterno} onChange={(e) => setFormCobro({ ...formCobro, reciboInterno: e.target.value } as any)} placeholder="RI-001" />
+            <Entrada etiqueta="N° factura externa" value={(formCobro as any).nroFacturaExterna} onChange={(e) => setFormCobro({ ...formCobro, nroFacturaExterna: e.target.value } as any)} placeholder="Opcional" />
+          </div>
           {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
           <div className="flex justify-end gap-3 border-t border-border pt-4">
             <Boton variante="contorno" onClick={() => setModalCobro(false)} disabled={guardando}>Cancelar</Boton>
@@ -605,7 +689,10 @@ export default function PaginaCobranzas() {
                         <p className="font-medium">{formatearMoneda(Number(a.monto))} · {etiquetasMetodo[a.metodoPago] || a.metodoPago} <span className="text-muted-foreground">({etiquetasEstadoAbono[a.estado] || a.estado})</span></p>
                         <p className="text-xs text-muted-foreground">{formatearFecha(a.fechaPago)} {a.referenciaPago ? `· Ref: ${a.referenciaPago}` : ''} {a.motivoAnulacion ? `· Motivo: ${a.motivoAnulacion}` : ''}</p>
                       </div>
-                      {a.estado !== 'ANULADO' && <Boton variante="fantasma" tamano="icono" title="Anular abono" onClick={() => { setAbonoAnular(a); setMotivoAnulacion(''); }}><Ban className="h-4 w-4 text-red-500" /></Boton>}
+                      <div className="flex gap-1">
+                        <Boton variante="fantasma" tamano="pequeno" onClick={() => imprimirRecibo(cargoDetalle, a)}>Recibo</Boton>
+                        {a.estado !== 'ANULADO' && <Boton variante="fantasma" tamano="icono" title="Anular abono" onClick={() => { setAbonoAnular(a); setMotivoAnulacion(''); }}><Ban className="h-4 w-4 text-red-500" /></Boton>}
+                      </div>
                     </div>
                   ))}
                 </div>

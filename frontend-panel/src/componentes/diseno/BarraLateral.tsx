@@ -54,10 +54,11 @@ const seccionesMenu: SeccionMenu[] = [
         modulo: 'estudiantes',
       },
       {
-        titulo: 'Preinscripcion',
-        href: '/preinscripcion',
-        icono: <CalendarCheck className="w-5 h-5" />,
-        modulo: 'preinscripcion',
+        titulo: 'Admisión',
+        href: '/admision-gestion',
+        icono: <ClipboardList className="w-5 h-5" />,
+        modulo: 'estudiantes',
+        sinPermiso: true,
       },
       {
         titulo: 'Cobranzas',
@@ -65,6 +66,12 @@ const seccionesMenu: SeccionMenu[] = [
         icono: <Wallet className="w-5 h-5" />,
         modulo: 'finanzas',
         sinPermiso: true,
+      },
+      {
+        titulo: 'Preinscripcion',
+        href: '/preinscripcion',
+        icono: <CalendarCheck className="w-5 h-5" />,
+        modulo: 'preinscripcion',
       },
     ],
   },

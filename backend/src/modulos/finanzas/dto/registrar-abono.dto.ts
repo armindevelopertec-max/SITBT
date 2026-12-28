@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsEnum, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
-import { MetodoPagoAbono } from '../../../entidades/abono-cargo.entidad';
+import { EstadoAbonoCargo, MetodoPagoAbono } from '../../../entidades/abono-cargo.entidad';
 
 export class RegistrarAbonoCargoDto {
   @ApiProperty({ example: 150.0 })
@@ -27,6 +27,28 @@ export class RegistrarAbonoCargoDto {
   @IsOptional()
   @IsDateString()
   fechaPago?: string;
+
+  @ApiPropertyOptional({ description: 'Recibo interno (NO fiscal)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  reciboInterno?: string;
+
+  @ApiPropertyOptional({ description: 'Nro. factura externa (cruce manual)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  nroFacturaExterna?: string;
+
+  @ApiPropertyOptional({ description: 'Fecha emisión factura externa' })
+  @IsOptional()
+  @IsDateString()
+  fechaEmisionFactura?: string;
+
+  @ApiPropertyOptional({ enum: [EstadoAbonoCargo.PENDIENTE, EstadoAbonoCargo.REGISTRADO, EstadoAbonoCargo.CONFIRMADO] })
+  @IsOptional()
+  @IsEnum(EstadoAbonoCargo)
+  estado?: EstadoAbonoCargo;
 
   @ApiPropertyOptional({ description: 'Clave de idempotencia para evitar duplicados por reintento' })
   @IsOptional()

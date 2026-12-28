@@ -19,7 +19,9 @@ export enum MetodoPagoAbono {
 }
 
 export enum EstadoAbonoCargo {
+  PENDIENTE = 'PENDIENTE',
   REGISTRADO = 'REGISTRADO',
+  CONFIRMADO = 'CONFIRMADO',
   CONCILIADO = 'CONCILIADO',
   ANULADO = 'ANULADO',
 }
@@ -51,6 +53,15 @@ export class AbonoCargo {
 
   @Column({ name: 'referencia_pago', type: 'varchar', length: 80, nullable: true })
   referenciaPago?: string | null;
+
+  @Column({ name: 'recibo_interno', type: 'varchar', length: 60, nullable: true })
+  reciboInterno?: string | null;
+
+  @Column({ name: 'nro_factura_externa', type: 'varchar', length: 80, nullable: true })
+  nroFacturaExterna?: string | null;
+
+  @Column({ name: 'fecha_emision_factura', type: 'date', nullable: true })
+  fechaEmisionFactura?: string | null;
 
   @Column({ name: 'comprobante_url', type: 'text', nullable: true })
   comprobanteUrl?: string | null;
