@@ -1,13 +1,16 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta, EncabezadoTarjeta, TituloTarjeta } from '@/componentes/iu/tarjeta';
 import { Boton } from '@/componentes/iu/boton';
 import { Entrada } from '@/componentes/iu/entrada';
 import { Selector } from '@/componentes/iu/selector';
 import { api } from '@/libreria/api';
+import { mensajeDeError } from '@/libreria/utilidades';
+import { tienePermisoModulo } from '@/libreria/autenticacion';
+import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { ArrowLeft, Save, Loader2 } from 'lucide-react';
 
 interface Carrera {
@@ -44,13 +47,12 @@ interface DatosEstudiante {
   personaId: number;
   codigoInscripcion: string;
   gestionAdmision: string;
+  periodoIngresoId?: number | null;
   fechaAdmision: string;
   carreraId: number;
   planEstudioId: number;
   numeroFolder: string;
   codigoFormulario01: string;
-  numeroTituloBachiller: string;
-  fechaTituloBachiller: string;
   estado: string;
   persona?: {
     id: number;
@@ -66,13 +68,21 @@ interface DatosEstudiante {
     telefono: string;
     correo: string;
     direccion: string;
+    numeroTituloBachiller?: string;
+    fechaTituloBachiller?: string;
   };
 }
 
 export default function PaginaEditarEstudiante() {
   const router = useRouter();
   const parametros = useParams();
+  const parametrosBusqueda = useSearchParams();
   const estudianteId = parametros.id as string;
+  const { usuario } = usarAlmacenAutenticacion();
+  const puedeGuardar =
+    tienePermisoModulo(usuario, 'personas', 'actualizar') &&
+    tienePermisoModulo(usuario, 'estudiantes', 'actualizar');
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
 
   const [cargando, setCargando] = useState(false);
   const [cargandoCarreras, setCargandoCarreras] = useState(true);
@@ -101,6 +111,7 @@ export default function PaginaEditarEstudiante() {
   const [datosEstudiante, setDatosEstudiante] = useState({
     codigoInscripcion: '',
     gestionAdmision: '',
+    periodoIngresoId: '',
     fechaAdmision: '',
     carreraId: '' as string | number,
     planEstudioId: '' as string | number,
@@ -120,6 +131,24 @@ export default function PaginaEditarEstudiante() {
   }, [estudianteId]);
 
   useEffect(() => {
+    if (usuario && !puedeGuardar) {
+      router.replace('/estudiantes');
+    }
+  }, [usuario, puedeGuardar, router]);
+
+  // Estudiantes guardados antes de esta corrección: sin periodoIngresoId pero
+  // con gestionAdmision (año), se preselecciona el primer período de esa gestión.
+  useEffect(() => {
+    if (datosEstudiante.periodoIngresoId || !datosEstudiante.gestionAdmision || periodos.length === 0) return;
+    const encontrado = periodos.find((p) => p.gestion.anio === datosEstudiante.gestionAdmision);
+    if (encontrado) {
+      setDatosEstudiante((prev) =>
+        prev.periodoIngresoId ? prev : { ...prev, periodoIngresoId: String(encontrado.periodo.id) },
+      );
+    }
+  }, [periodos, datosEstudiante.gestionAdmision, datosEstudiante.periodoIngresoId]);
+
+  useEffect(() => {
     if (datosEstudiante.carreraId) {
       obtenerPlanesEstudio(Number(datosEstudiante.carreraId));
     } else {
@@ -130,6 +159,7 @@ export default function PaginaEditarEstudiante() {
   const obtenerEstudiante = async () => {
     try {
       setCargandoInicial(true);
+      setErrorCarga(null);
       const respuesta = await api.get(`/estudiantes/${estudianteId}`);
       const estudiante: DatosEstudiante = respuesta.data;
 
@@ -139,7 +169,7 @@ export default function PaginaEditarEstudiante() {
           nombres: estudiante.persona.nombres || '',
           apellidoPaterno: estudiante.persona.apellidoPaterno || '',
           apellidoMaterno: estudiante.persona.apellidoMaterno || '',
-          fechaNacimiento: estudiante.persona.fechaNacimiento || '',
+          fechaNacimiento: estudiante.persona.fechaNacimiento?.slice(0, 10) || '',
           lugarNacimiento: estudiante.persona.lugarNacimiento || '',
           genero: estudiante.persona.genero || '',
           estadoCivil: estudiante.persona.estadoCivil || '',
@@ -152,18 +182,22 @@ export default function PaginaEditarEstudiante() {
 
       setDatosEstudiante({
         codigoInscripcion: estudiante.codigoInscripcion || '',
-        gestionAdmision: estudiante.gestionAdmision || '',
-        fechaAdmision: estudiante.fechaAdmision || '',
+        // Solo el año: el período viaja aparte en periodoIngresoId (nunca compuesto "2026-I").
+        gestionAdmision: (estudiante.gestionAdmision || '').split('-')[0],
+        periodoIngresoId: estudiante.periodoIngresoId ? String(estudiante.periodoIngresoId) : '',
+        fechaAdmision: estudiante.fechaAdmision?.slice(0, 10) || '',
         carreraId: estudiante.carreraId || '',
         planEstudioId: estudiante.planEstudioId || '',
         numeroFolder: estudiante.numeroFolder || '',
         codigoFormulario01: estudiante.codigoFormulario01 || '',
-        numeroTituloBachiller: estudiante.numeroTituloBachiller || '',
-        fechaTituloBachiller: estudiante.fechaTituloBachiller || '',
+        // El título vive en Persona, no en Estudiante.
+        numeroTituloBachiller: estudiante.persona?.numeroTituloBachiller || '',
+        fechaTituloBachiller: estudiante.persona?.fechaTituloBachiller?.slice(0, 10) || '',
         estado: estudiante.estado || 'activo',
       });
     } catch (error) {
       console.error('Error al cargar estudiante:', error);
+      setErrorCarga(mensajeDeError(error, 'No se pudo cargar el estudiante'));
     } finally {
       setCargandoInicial(false);
     }
@@ -219,9 +253,9 @@ export default function PaginaEditarEstudiante() {
     const nuevosErrores: Record<string, string> = {};
 
     if (!datosPersona.ci) nuevosErrores.ci = 'CI es requerido';
+    else if (datosPersona.ci.trim().length < 5) nuevosErrores.ci = 'El CI debe tener al menos 5 caracteres';
     if (!datosPersona.nombres) nuevosErrores.nombres = 'Nombres es requerido';
     if (!datosPersona.apellidoPaterno) nuevosErrores.apellidoPaterno = 'Apellido paterno es requerido';
-    if (!datosPersona.apellidoMaterno) nuevosErrores.apellidoMaterno = 'Apellido materno es requerido';
     if (!datosPersona.fechaNacimiento) nuevosErrores.fechaNacimiento = 'Fecha de nacimiento es requerida';
     if (!datosPersona.genero) nuevosErrores.genero = 'Género es requerido';
 
@@ -246,33 +280,37 @@ export default function PaginaEditarEstudiante() {
       const respuestaEstudiante = await api.get(`/estudiantes/${estudianteId}`);
       const estudiante: DatosEstudiante = respuestaEstudiante.data;
 
-      await api.patch(`/personas/${estudiante.personaId}`, {
+      // El título de bachiller pertenece a la Persona: viaja en /personas.
+      const cargaPersonaEdicion: Record<string, any> = {
         ...datosPersona,
         genero: datosPersona.genero,
         estado: 'activo',
-      });
+        numeroTituloBachiller: datosEstudiante.numeroTituloBachiller.trim() || undefined,
+        fechaTituloBachiller: datosEstudiante.fechaTituloBachiller || undefined,
+      };
+      if (!datosPersona.estadoCivil) delete cargaPersonaEdicion.estadoCivil;
+      await api.patch(`/personas/${estudiante.personaId}`, cargaPersonaEdicion);
 
       await api.patch(`/estudiantes/${estudianteId}`, {
         codigoInscripcion: datosEstudiante.codigoInscripcion,
         gestionAdmision: datosEstudiante.gestionAdmision,
+        periodoIngresoId: datosEstudiante.periodoIngresoId ? Number(datosEstudiante.periodoIngresoId) : undefined,
         fechaAdmision: datosEstudiante.fechaAdmision,
         carreraId: Number(datosEstudiante.carreraId),
         planEstudioId: Number(datosEstudiante.planEstudioId),
         numeroFolder: datosEstudiante.numeroFolder || undefined,
         codigoFormulario01: datosEstudiante.codigoFormulario01 || undefined,
-        numeroTituloBachiller: datosEstudiante.numeroTituloBachiller || undefined,
-        fechaTituloBachiller: datosEstudiante.fechaTituloBachiller || undefined,
         estado: datosEstudiante.estado,
       });
 
-      router.push('/estudiantes');
+      const destino =
+        parametrosBusqueda.get('desde') === 'admision'
+          ? `/admision-gestion?estudianteId=${estudianteId}&guardado=1`
+          : '/estudiantes?guardado=1';
+      router.push(destino);
     } catch (error: any) {
       console.error('Error al actualizar estudiante:', error);
-      if (error.response?.data?.mensaje) {
-        setErrores({ submit: error.response.data.mensaje });
-      } else {
-        setErrores({ submit: 'Error al actualizar el estudiante' });
-      }
+      setErrores({ submit: mensajeDeError(error, 'Error al actualizar el estudiante') });
     } finally {
       setCargando(false);
     }
@@ -301,6 +339,15 @@ export default function PaginaEditarEstudiante() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">Editar Estudiante</h1>
       </div>
+
+      {errorCarga && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 dark:bg-red-900/30 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+          <span>{errorCarga}. El formulario no se puede guardar hasta cargar los datos actuales.</span>
+          <Boton variante="contorno" tamano="pequeno" type="button" onClick={() => void obtenerEstudiante()}>
+            Reintentar
+          </Boton>
+        </div>
+      )}
 
       <form onSubmit={enviarFormulario} className="space-y-6">
         <Tarjeta variante="conBorde">
@@ -444,11 +491,18 @@ export default function PaginaEditarEstudiante() {
               <div>
                 <Selector
                   etiqueta="Gestión de Ingreso *"
-                  value={datosEstudiante.gestionAdmision}
-                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, gestionAdmision: e.target.value })}
+                  value={datosEstudiante.periodoIngresoId}
+                  onChange={(e) => {
+                    const seleccionado = periodos.find((p) => String(p.periodo.id) === e.target.value);
+                    setDatosEstudiante({
+                      ...datosEstudiante,
+                      periodoIngresoId: e.target.value,
+                      gestionAdmision: seleccionado?.gestion.anio ?? datosEstudiante.gestionAdmision,
+                    });
+                  }}
                   error={errores.gestionAdmision}
                   opciones={periodos.map(p => ({
-                    value: `${p.gestion.anio}-${p.periodo.numero}`,
+                    value: String(p.periodo.id),
                     etiqueta: `${p.periodo.numero}/${p.gestion.anio}${p.periodo.estado === 'abierto' ? ' ★' : ''}`,
                   }))}
                   placeholder="Seleccionar período..."
@@ -492,10 +546,10 @@ export default function PaginaEditarEstudiante() {
                   onChange={(e) => setDatosEstudiante({ ...datosEstudiante, estado: e.target.value })}
                   opciones={[
                     { value: 'activo', etiqueta: 'Activo' },
-                    { value: 'inactivo', etiqueta: 'Inactivo' },
                     { value: 'egresado', etiqueta: 'Egresado' },
-                    { value: 'suspendido', etiqueta: 'Suspendido' },
+                    { value: 'titulado', etiqueta: 'Titulado' },
                     { value: 'congelado', etiqueta: 'Congelado' },
+                    { value: 'baja', etiqueta: 'Baja' },
                   ]}
                   placeholder="Seleccionar estado..."
                 />
@@ -547,7 +601,7 @@ export default function PaginaEditarEstudiante() {
           <Boton variante="contorno" type="button" onClick={() => router.back()}>
             Cancelar
           </Boton>
-          <Boton type="submit" disabled={cargando}>
+          <Boton type="submit" disabled={cargando || !puedeGuardar || !!errorCarga}>
             {cargando ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />

@@ -37,6 +37,22 @@ export const codigosRol = (usuario?: Usuario | null): string[] => {
 };
 
 /**
+ * ¿El usuario tiene permiso `modulo:accion`? El administrador siempre puede.
+ * Espeja la guarda de roles del backend: úselo para mostrar/ocultar botones
+ * y bloquear páginas, no solo en Estudiantes.
+ */
+export const tienePermisoModulo = (
+  usuario: Usuario | null | undefined,
+  modulo: string,
+  accion: string,
+): boolean => {
+  if (!usuario) return false;
+  if (codigosRol(usuario).includes('administrador')) return true;
+  const lista = usuario.permisos ?? [];
+  return lista.includes(`${modulo}:${accion}`) || lista.includes(`${modulo}:*`);
+};
+
+/**
  * Un docente "puro" es quien tiene el rol docente y no es administrador.
  * Solo ese perfil entra a la interfaz /docente.
  */

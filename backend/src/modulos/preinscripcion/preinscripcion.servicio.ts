@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
 import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
+import { Persona } from '../../entidades/persona.entidad';
 import { Pago, EstadoPago } from '../../entidades/pago.entidad';
 import { ConceptoPago, TipoConceptoPago, EstadoConceptoPago } from '../../entidades/concepto-pago.entidad';
 import { CargoEstudiante, EstadoCargoEstudiante, TipoCargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
@@ -102,16 +103,23 @@ export class ServicioPreinscripcion {
       throw new NotFoundException(`Período ${periodoNumero} no encontrado`);
     }
 
+    // Verificar pagos recién para un período abierto: si no lo está, se avisa
+    // ahora y no recién al confirmar la inscripción.
+    asegurarPeriodoAbierto(periodo, 'verificar los pagos de la preinscripción');
+
     const esEstudianteNuevo = estudiante.gestionAdmision === dto.gestion;
 
     // Fuente nueva (oficial): cargos/abonos. Fuente legacy: tabla pagos.
-    const [pagos, cargosPagados] = await Promise.all([
+    const [pagos, cargosPagados, cargosParciales] = await Promise.all([
       this.repositorioPago.find({
         where: { estudianteId: dto.estudianteId, gestion: dto.gestion, estado: EstadoPago.PAGADO },
         relations: ['concepto'],
       }),
       this.repositorioCargo.find({
         where: { estudianteId: dto.estudianteId, gestion: dto.gestion, estado: EstadoCargoEstudiante.PAGADO },
+      }),
+      this.repositorioCargo.find({
+        where: { estudianteId: dto.estudianteId, gestion: dto.gestion, estado: EstadoCargoEstudiante.PARCIAL },
       }),
     ]);
 
@@ -123,6 +131,13 @@ export class ServicioPreinscripcion {
     const pagosFaltantes: ResultadoVerificarPagos['pagosFaltantes'] = [];
 
     for (const pago of pagos) {
+      // Solo cuentan como pagos del trámite los conceptos único/semestral.
+      if (
+        pago.concepto?.tipo !== TipoConceptoPago.UNICO &&
+        pago.concepto?.tipo !== TipoConceptoPago.SEMESTRAL
+      ) {
+        continue;
+      }
       if (
         pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL &&
         !this.pagoCubrePeriodo(pago, periodoNumero)
@@ -140,6 +155,12 @@ export class ServicioPreinscripcion {
     // Cargos pagados (modelo nuevo) cuentan como pagos realizados.
     for (const cargo of cargosPagados) {
       const tipoConcepto = this.tipoConceptoDeCargo(cargo);
+      if (
+        tipoConcepto !== TipoConceptoPago.UNICO &&
+        tipoConcepto !== TipoConceptoPago.SEMESTRAL
+      ) {
+        continue;
+      }
       if (
         tipoConcepto === TipoConceptoPago.SEMESTRAL &&
         !this.cargoCubrePeriodo(cargo, periodoNumero)
@@ -159,13 +180,33 @@ export class ServicioPreinscripcion {
         pagos.some(pago => pago.concepto?.tipo === TipoConceptoPago.UNICO) ||
         cargosPagados.some(cargo => this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.UNICO);
       if (!tieneUnico) {
-        const conceptoUnico = conceptos.find(concepto => concepto.tipo === TipoConceptoPago.UNICO);
-        if (conceptoUnico) {
+        const parcialUnico = cargosParciales.find(
+          (cargo) => this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.UNICO,
+        );
+        if (parcialUnico) {
+          // Pago parcial: falta el saldo sobre el cargo existente, no un cargo nuevo completo.
           pagosFaltantes.push({
             tipo: TipoConceptoPago.UNICO,
-            concepto: conceptoUnico.nombre,
-            monto: Number(conceptoUnico.montoPredeterminado),
+            concepto: parcialUnico.concepto,
+            monto: Number(parcialUnico.saldo),
+            cargoId: Number(parcialUnico.id),
           });
+        } else {
+          const conceptoUnico = conceptos.find(concepto => concepto.tipo === TipoConceptoPago.UNICO);
+          if (conceptoUnico) {
+            pagosFaltantes.push({
+              tipo: TipoConceptoPago.UNICO,
+              concepto: conceptoUnico.nombre,
+              monto: Number(conceptoUnico.montoPredeterminado),
+            });
+          } else {
+            // Sin concepto configurado NO se aprueba: falta explícito de configuración.
+            pagosFaltantes.push({
+              tipo: TipoConceptoPago.UNICO,
+              concepto: 'Pago único de admisión (concepto sin configurar)',
+              monto: 0,
+            });
+          }
         }
       }
     }
@@ -175,18 +216,38 @@ export class ServicioPreinscripcion {
       cargosPagados.some((cargo) => this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.SEMESTRAL && this.cargoCubrePeriodo(cargo, periodoNumero));
 
     if (!tieneSemestral) {
-      const conceptoSemestral =
-        conceptos.find(
-          (concepto) =>
-            concepto.tipo === TipoConceptoPago.SEMESTRAL &&
-            this.nombreCubrePeriodo(concepto.nombre, periodoNumero),
-        ) || conceptos.find((concepto) => concepto.tipo === TipoConceptoPago.SEMESTRAL);
-      if (conceptoSemestral) {
+      const parcialSemestral = cargosParciales.find(
+        (cargo) =>
+          this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.SEMESTRAL &&
+          this.cargoCubrePeriodo(cargo, periodoNumero),
+      );
+      if (parcialSemestral) {
         pagosFaltantes.push({
           tipo: TipoConceptoPago.SEMESTRAL,
-          concepto: `${conceptoSemestral.nombre} - ${periodoNumero}/${dto.gestion}`,
-          monto: Number(conceptoSemestral.montoPredeterminado),
+          concepto: parcialSemestral.concepto,
+          monto: Number(parcialSemestral.saldo),
+          cargoId: Number(parcialSemestral.id),
         });
+      } else {
+        const conceptoSemestral =
+          conceptos.find(
+            (concepto) =>
+              concepto.tipo === TipoConceptoPago.SEMESTRAL &&
+              this.nombreCubrePeriodo(concepto.nombre, periodoNumero),
+          ) || conceptos.find((concepto) => concepto.tipo === TipoConceptoPago.SEMESTRAL);
+        if (conceptoSemestral) {
+          pagosFaltantes.push({
+            tipo: TipoConceptoPago.SEMESTRAL,
+            concepto: `${conceptoSemestral.nombre} - ${periodoNumero}/${dto.gestion}`,
+            monto: Number(conceptoSemestral.montoPredeterminado),
+          });
+        } else {
+          pagosFaltantes.push({
+            tipo: TipoConceptoPago.SEMESTRAL,
+            concepto: 'Matrícula semestral (concepto sin configurar)',
+            monto: 0,
+          });
+        }
       }
     }
 
@@ -224,6 +285,8 @@ export class ServicioPreinscripcion {
     if (!periodo) {
       throw new NotFoundException(`Período ${periodoNumero} no encontrado`);
     }
+
+    asegurarPeriodoAbierto(periodo, 'calcular las materias de la preinscripción');
 
     const esEstudianteNuevo = estudiante.gestionAdmision === dto.gestion;
 
@@ -534,12 +597,44 @@ export class ServicioPreinscripcion {
     for (const faltante of verificador.pagosFaltantes) {
       const tipo = faltante.tipo as TipoConceptoPago;
 
+      // Faltante sobre un cargo parcial existente: se abona el saldo sobre ese
+      // mismo cargo, no se crea un cargo nuevo por el monto completo.
+      if ((faltante as any).cargoId) {
+        const cargoExistente = await this.repositorioCargo.findOne({
+          where: { id: (faltante as any).cargoId as any },
+        });
+        if (cargoExistente && cargoExistente.estado !== EstadoCargoEstudiante.PAGADO) {
+          const montoSaldo = Number(cargoExistente.saldo);
+          const nuevoPagado = Math.round((Number(cargoExistente.montoPagado) + montoSaldo) * 100) / 100;
+          cargoExistente.montoPagado = nuevoPagado.toFixed(2);
+          cargoExistente.saldo = '0.00';
+          cargoExistente.estado = EstadoCargoEstudiante.PAGADO;
+          await this.repositorioCargo.save(cargoExistente);
+          await this.repositorioAbono.save(
+            this.repositorioAbono.create({
+              cargoId: (cargoExistente as any).id,
+              estudianteId,
+              monto: montoSaldo.toFixed(2),
+              metodoPago: MetodoPagoAbono.EFECTIVO,
+              referenciaPago: 'PREINSCRIPCION',
+              fechaPago: new Date(),
+              estado: EstadoAbonoCargo.REGISTRADO,
+              registradoPor: recibidoPor,
+            } as any),
+          );
+          registrados.push({ concepto: cargoExistente.concepto, monto: montoSaldo });
+        }
+        continue;
+      }
+
       const concepto =
         conceptos.find((c) => c.tipo === tipo && this.nombreCubrePeriodo(c.nombre, periodo)) ||
         conceptos.find((c) => c.tipo === tipo);
 
       if (!concepto) {
-        continue;
+        throw new BadRequestException(
+          `No hay un concepto de pago activo de tipo "${tipo}" configurado; no se puede registrar el pago pendiente.`,
+        );
       }
 
       const monto = Number(concepto.montoPredeterminado);
@@ -613,6 +708,36 @@ export class ServicioPreinscripcion {
     // La preinscripción crea matrículas: solo se permite con el período
     // abierto. La estructura (grupos y materias) se prepara en borrador.
     asegurarPeriodoAbierto(periodo, 'crear la preinscripción');
+
+    // Antes de inscribir: si faltan pagos a registrar automáticamente, debe
+    // existir el usuario que los recibe y el concepto de pago configurado.
+    // Así no se inscribe en silencio sin cobrar (y sin poder reintentar).
+    if (dto.registrarPagos !== false) {
+      const verificacionPrevia = await this.verificarPagos({
+        estudianteId: dto.estudianteId,
+        gestion: dto.gestion,
+        periodo: periodoNumero,
+      } as any);
+      if (verificacionPrevia.pagosFaltantes.length > 0) {
+        if (!dto.recibidoPor) {
+          throw new BadRequestException(
+            'Faltan pagos por registrar y no se identificó al usuario que los recibe. ' +
+              'Inicie sesión nuevamente e inténtelo otra vez.',
+          );
+        }
+        const conceptosActivos = await this.repositorioConcepto.find({
+          where: { estado: EstadoConceptoPago.ACTIVO },
+        });
+        for (const faltante of verificacionPrevia.pagosFaltantes) {
+          if ((faltante as any).cargoId) continue;
+          if (!conceptosActivos.some((c) => c.tipo === faltante.tipo)) {
+            throw new BadRequestException(
+              `No hay un concepto de pago activo de tipo "${faltante.tipo}" configurado para registrar el pago pendiente.`,
+            );
+          }
+        }
+      }
+    }
 
     // Contrato nuevo por grupo/semestre; se conserva el contrato anterior
     // (un único grupo) por compatibilidad.
@@ -772,6 +897,14 @@ export class ServicioPreinscripcion {
           where: { grupoId: asignacion.grupoId, estudianteId: dto.estudianteId },
         });
         if (!yaAsignado) {
+          const ocupados = await gestor.count(GrupoEstudiante, {
+            where: { grupoId: asignacion.grupoId },
+          });
+          if (ocupados >= (grupo.capacidad || 30)) {
+            throw new BadRequestException(
+              `El grupo ${grupo.paralelo} del semestre ${grupo.semestre} está lleno (capacidad ${grupo.capacidad || 30}). Elija otro grupo.`,
+            );
+          }
           await gestor.save(
             gestor.create(GrupoEstudiante, {
               grupoId: asignacion.grupoId,
@@ -923,14 +1056,19 @@ export class ServicioPreinscripcion {
         String(periodoNumero).toUpperCase(),
     );
 
-    const boleta = await this.repositorioDocumento.findOne({
+    // La boleta se busca en el período indicado (el número la incluye:
+    // BOL-INS-{gestion}-{periodo}-...), no la última de cualquier período.
+    const boletas = await this.repositorioDocumento.find({
       where: {
         estudianteId: estudianteId,
         gestion: gestion,
         tipo: TipoDocumento.BOLETA_INSCRIPCION,
       },
       order: { fechaEmision: 'DESC' },
+      take: 20,
     });
+    const boleta =
+      boletas.find((b) => b.numeroDocumento?.includes(`-${periodoNumero}-`)) || null;
 
     return {
       gestion: {
@@ -976,43 +1114,72 @@ export class ServicioPreinscripcion {
       EstadoMatriculaEstudiante.PRE_REGISTRO,
       EstadoMatriculaEstudiante.RECHAZADO,
       EstadoMatriculaEstudiante.RETIRADO,
+      EstadoMatriculaEstudiante.EGRESADO,
     ];
     if (bloqueados.includes(estudiante.estadoMatricula)) {
       throw new BadRequestException(
         `No se puede ingresar a Preinscripción: el estudiante está en estado "${estudiante.estadoMatricula}". Complete y apruebe la admisión primero.`,
       );
     }
-    // Los alumnos nuevos (verificado) solo pueden preinscribirse si completaron
-    // el título de bachiller y se confirmó que no hay otro igual en el sistema.
-    // Los matriculados legacy no se bloquean por no tener ese dato cargado.
-    if (estudiante.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO) {
+    if (estudiante.estado && estudiante.estado !== EstadoEstudiante.ACTIVO) {
+      throw new BadRequestException(
+        `No se puede ingresar a Preinscripción: el estudiante está inactivo (estado "${estudiante.estado}"). Reactívelo primero.`,
+      );
+    }
+    // El título (en Persona) se exige a verificado y pago_parcial siempre, y a
+    // matriculado solo si su admisión es de la gestión en curso. Los
+    // matriculados legacy de gestiones anteriores no se bloquean por no
+    // tener ese dato cargado.
+    const anioActual = new Date().getFullYear().toString();
+    const requiereTitulo =
+      estudiante.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO ||
+      estudiante.estadoMatricula === EstadoMatriculaEstudiante.PAGO_PARCIAL ||
+      (estudiante.estadoMatricula === EstadoMatriculaEstudiante.MATRICULADO &&
+        estudiante.gestionAdmision === anioActual);
+    if (requiereTitulo) {
       const titulo = (estudiante.persona?.numeroTituloBachiller || '').trim();
       if (!titulo) {
         throw new BadRequestException(
           'No se puede ingresar a Preinscripción: registre primero el número de título de bachiller en Completar datos.',
         );
       }
-      const otroTitulo = await this.repositorioEstudiante
-        .createQueryBuilder('est')
-        .innerJoin('est.persona', 'p')
-        .where('UPPER(TRIM(p.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo })
-        .andWhere('est.id <> :id', { id: estudiante.id })
+      // Duplicado a nivel Persona (mismo criterio que Admisión y Personas):
+      // cualquier otra persona con el mismo título bloquea, tenga o no estudiante.
+      const otroTitulo = await this.fuenteDatos
+        .getRepository(Persona)
+        .createQueryBuilder('persona')
+        .where('UPPER(TRIM(persona.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo })
+        .andWhere('persona.id <> :personaId', { personaId: estudiante.personaId })
         .getOne();
       if (otroTitulo) {
         throw new BadRequestException(
-          'No se puede ingresar a Preinscripción: el número de título de bachiller ya está registrado en otro estudiante.',
+          'No se puede ingresar a Preinscripción: el número de título de bachiller ya está registrado en otra persona.',
         );
       }
     }
   }
 
   private tipoConceptoDeCargo(cargo: CargoEstudiante): TipoConceptoPago {
-    if (cargo.tipo === TipoCargoEstudiante.MATRICULA || cargo.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION) {
+    if (cargo.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION) {
+      return TipoConceptoPago.UNICO;
+    }
+    if (cargo.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL) {
+      return TipoConceptoPago.SEMESTRAL;
+    }
+    // Legacy migrado (migración 018): pago único como MATRICULA con clave
+    // ingreso:… y matrícula semestral como MENSUALIDAD con clave semestral:….
+    // Una mensualidad común NO cubre la matrícula semestral.
+    if (
+      cargo.tipo === TipoCargoEstudiante.MATRICULA &&
+      typeof (cargo as any).claveGeneracion === 'string' &&
+      (cargo as any).claveGeneracion.startsWith('ingreso:')
+    ) {
       return TipoConceptoPago.UNICO;
     }
     if (
-      cargo.tipo === TipoCargoEstudiante.MENSUALIDAD ||
-      cargo.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL
+      cargo.tipo === TipoCargoEstudiante.MENSUALIDAD &&
+      typeof (cargo as any).claveGeneracion === 'string' &&
+      (cargo as any).claveGeneracion.startsWith('semestral:')
     ) {
       return TipoConceptoPago.SEMESTRAL;
     }
@@ -1028,16 +1195,17 @@ export class ServicioPreinscripcion {
     if (!nombre) {
       return false;
     }
-    // Se acepta el concepto como genérico (sin número romano) o específico del
-    // periodo. Se compara por tokens para evitar falsos positivos como
-    // "Matrícula I" coincidiendo con el periodo "II".
+    // Sin número romano explícito el nombre NO acredita un período: un pago
+    // semestral genérico no puede cubrir cualquier período (I y II). Se
+    // compara por tokens para evitar falsos positivos como "Matrícula I"
+    // coincidiendo con el periodo "II".
     const tokens = nombre
       .toUpperCase()
       .split(/[^A-Z0-9]+/)
       .filter(Boolean);
     const romanos = tokens.filter((token) => token === 'I' || token === 'II');
     if (romanos.length === 0) {
-      return true;
+      return false;
     }
     const buscado = periodoNumero.toUpperCase();
     return romanos.some((romano) => romano === buscado);
@@ -1363,7 +1531,20 @@ export class ServicioPreinscripcion {
       consulta.andWhere('grupo.turnoId = :turnoId', { turnoId });
     }
 
-    return consulta.orderBy('grupo.semestre', 'ASC').addOrderBy('grupo.paralelo', 'ASC').getMany();
+    const lista = await consulta
+      .orderBy('grupo.semestre', 'ASC')
+      .addOrderBy('grupo.paralelo', 'ASC')
+      .getMany();
+
+    // Ocupación actual para que la UI no ofrezca grupos llenos.
+    return Promise.all(
+      lista.map(async (grupo: any) => ({
+        ...grupo,
+        ocupados: await this.fuenteDatos
+          .getRepository(GrupoEstudiante)
+          .count({ where: { grupoId: grupo.id } }),
+      })),
+    );
   }
 
   /**

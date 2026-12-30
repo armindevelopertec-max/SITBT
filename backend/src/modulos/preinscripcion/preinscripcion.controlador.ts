@@ -83,13 +83,16 @@ export class ControladorPreinscripcion {
     @Query('turnoId') turnoId?: number,
     @Query('planEstudioId') planEstudioId?: number,
     @Query('semestres') semestres?: string,
+    // Por defecto se crean los grupos faltantes; con crearSiFaltan=false solo
+    // se listan los existentes (precarga exploratoria sin efectos).
+    @Query('crearSiFaltan') crearSiFaltan?: string,
   ) {
     return this.servicio.obtenerGruposPorCarreraYSemestre(
       carreraId,
       gestion,
       semestre ? +semestre : undefined,
       turnoId ? +turnoId : undefined,
-      true,
+      crearSiFaltan !== 'false',
       planEstudioId ? +planEstudioId : undefined,
       semestres
         ? semestres

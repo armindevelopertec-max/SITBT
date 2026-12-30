@@ -63,6 +63,23 @@ export const obtenerIniciales = (nombre: string): string => {
     .slice(0, 2);
 };
 
+/**
+ * Etiquetas únicas de `estadoMatricula` para todas las pantallas
+ * (Estudiantes, Admisión, Preinscripción). No inventar sinónimos por pantalla.
+ */
+export const etiquetasEstadoMatricula: Record<string, string> = {
+  pre_registro: 'Pre-registro',
+  verificado: 'Verificado',
+  rechazado: 'Rechazado',
+  pago_parcial: 'Pago parcial',
+  matriculado: 'Inscrito',
+  egresado: 'Egresado',
+  retirado: 'Retirado',
+};
+
+export const etiquetaEstadoMatricula = (estado?: string | null): string =>
+  estado ? etiquetasEstadoMatricula[estado] || estado : 'Sin estado';
+
 export const mensajeDeError = (error: any, porDefecto = 'Ocurrió un error'): string => {
   if (!error) return porDefecto;
   const dato = error?.response?.data;

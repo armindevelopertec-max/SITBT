@@ -9,11 +9,13 @@ import { Insignia } from '@/componentes/iu/insignia';
 import { Tabla, EncabezadoTabla, CuerpoTabla, FilaTabla, CeldaEncabezado, CeldaTabla } from '@/componentes/iu/tabla';
 import { api } from '@/libreria/api';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
-import { ArrowLeft, Edit2, Loader2, Mail, Phone, MapPin, GraduationCap, User, BookOpen } from 'lucide-react';
+import { formatearFechaCalendario, mensajeDeError } from '@/libreria/utilidades';
+import { ArrowLeft, Edit2, Loader2, Mail, Phone, MapPin, GraduationCap, User, BookOpen, CreditCard, RefreshCw } from 'lucide-react';
 
 interface Persona {
   ci?: string;
-  ci_issued?: string;
+  numeroTituloBachiller?: string;
+  fechaTituloBachiller?: string;
   nombres?: string;
   apellidoPaterno?: string;
   apellidoMaterno?: string;
@@ -37,8 +39,8 @@ interface EstudianteDetalle {
   origen?: string;
   numeroFolder?: string;
   codigoFormulario01?: string;
-  numeroTituloBachiller?: string;
-  fechaTituloBachiller?: string;
+  motivoAdmision?: string | null;
+  aptoAdmision?: boolean;
   persona?: Persona;
   carrera?: { nombre?: string; codigo?: string };
   planEstudio?: { numeroRm?: string; version?: number };
@@ -63,11 +65,11 @@ interface HistorialAcademico {
 const etiquetasEstado: Record<string, { etiqueta: string; color: string }> = {
   pre_registro: { etiqueta: 'Pre-registro', color: 'bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-200' },
   verificado: { etiqueta: 'Verificado', color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300' },
+  rechazado: { etiqueta: 'Rechazado', color: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300' },
+  pago_parcial: { etiqueta: 'Pago parcial', color: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300' },
   matriculado: { etiqueta: 'Inscrito', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
   egresado: { etiqueta: 'Egresado', color: 'bg-muted text-foreground' },
   retirado: { etiqueta: 'Retirado', color: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300' },
-  activo: { etiqueta: 'Activo', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
-  inactivo: { etiqueta: 'Inactivo', color: 'bg-muted text-foreground' },
 };
 
 const etiquetasInscripcion: Record<string, { etiqueta: string; color: string }> = {
@@ -103,24 +105,56 @@ export default function PerfilEstudiantePage() {
   const [historial, setHistorial] = useState<HistorialAcademico | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorHistorial, setErrorHistorial] = useState<string | null>(null);
+  const [reevaluando, setReevaluando] = useState(false);
+  const [resultadoEvaluacion, setResultadoEvaluacion] = useState<{
+    apto: boolean;
+    motivo?: string;
+    estadoMatricula: string;
+  } | null>(null);
+
+  const cargarPerfil = async () => {
+    try {
+      setErrorHistorial(null);
+      const [resEstudiante, resHistorial] = await Promise.all([
+        api.get(`/estudiantes/${id}`),
+        api.get(`/inscripciones/estudiante/${id}/historial-academico`).catch(() => {
+          setErrorHistorial('No se pudo cargar el historial académico.');
+          return { data: null };
+        }),
+      ]);
+      setEstudiante(resEstudiante.data);
+      setHistorial(resHistorial.data);
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo cargar el perfil del estudiante.'));
+    } finally {
+      setCargando(false);
+    }
+  };
 
   useEffect(() => {
-    const cargar = async () => {
-      try {
-        const [resEstudiante, resHistorial] = await Promise.all([
-          api.get(`/estudiantes/${id}`),
-          api.get(`/inscripciones/estudiante/${id}/historial-academico`).catch(() => ({ data: null })),
-        ]);
-        setEstudiante(resEstudiante.data);
-        setHistorial(resHistorial.data);
-      } catch {
-        setError('No se pudo cargar el perfil del estudiante.');
-      } finally {
-        setCargando(false);
-      }
-    };
-    cargar();
+    void cargarPerfil();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const reevaluarAdmision = async () => {
+    if (!estudiante) return;
+    setReevaluando(true);
+    setResultadoEvaluacion(null);
+    try {
+      const respuesta = await api.post(`/estudiantes/${estudiante.id}/evaluar-admision`);
+      setResultadoEvaluacion(respuesta.data);
+      await cargarPerfil();
+    } catch (e) {
+      setResultadoEvaluacion({
+        apto: false,
+        motivo: mensajeDeError(e, 'No se pudo verificar la admisión'),
+        estadoMatricula: estudiante.estadoMatricula || '',
+      });
+    } finally {
+      setReevaluando(false);
+    }
+  };
 
   const inscripcionesOrdenadas = useMemo(() => {
     const lista = historial?.enrollments ?? [];
@@ -143,7 +177,7 @@ export default function PerfilEstudiantePage() {
   if (error || !estudiante) {
     return (
       <div className="space-y-4">
-        <Boton variante="contorno" onClick={() => router.push('/estudiantes?tab=registrados')}>
+        <Boton variante="contorno" onClick={() => router.push('/estudiantes')}>
           <ArrowLeft className="w-4 h-4 mr-2" /> Volver
         </Boton>
         <p className="text-sm text-red-600">{error || 'Estudiante no encontrado.'}</p>
@@ -153,15 +187,18 @@ export default function PerfilEstudiantePage() {
 
   const persona = estudiante.persona;
   const nombreCompleto = [persona?.nombres, persona?.apellidoPaterno, persona?.apellidoMaterno].filter(Boolean).join(' ');
-  const estadoClave = estudiante.estadoMatricula || estudiante.estado || '';
-  const estado = etiquetasEstado[estadoClave] || { etiqueta: estadoClave || '-', color: 'bg-muted text-foreground' };
+  const estadoClave = estudiante.estadoMatricula || '';
+  const estado = etiquetasEstado[estadoClave] || {
+    etiqueta: estadoClave || 'Sin estado',
+    color: 'bg-muted text-foreground',
+  };
   const plan = estudiante.planEstudio || estudiante.plan_estudio;
-  const fecha = (valor?: string) => (valor ? new Date(valor).toLocaleDateString('es-BO') : '-');
+  const fecha = (valor?: string) => (valor ? formatearFechaCalendario(valor) : '-');
   const stats = historial?.stats;
 
   return (
     <div className="space-y-6">
-      <Migas elementos={[{ etiqueta: 'Estudiantes', href: '/estudiantes?tab=registrados' }, { etiqueta: 'Perfil' }]} />
+      <Migas elementos={[{ etiqueta: 'Estudiantes', href: '/estudiantes' }, { etiqueta: 'Perfil' }]} />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-4">
@@ -178,10 +215,30 @@ export default function PerfilEstudiantePage() {
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
-          <Boton variante="contorno" onClick={() => router.push('/estudiantes?tab=registrados')}>
+        <div className="flex flex-wrap gap-2">
+          <Boton variante="contorno" onClick={() => router.push('/estudiantes')}>
             <ArrowLeft className="w-4 h-4 mr-2" /> Volver
           </Boton>
+          {['pre_registro', 'verificado', 'pago_parcial'].includes(estudiante.estadoMatricula || '') && (
+            <Boton
+              variante="contorno"
+              onClick={() =>
+                router.push(
+                  estudiante.estadoMatricula === 'pre_registro'
+                    ? `/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`
+                    : `/cobranzas?estudianteId=${estudiante.id}`,
+                )
+              }
+            >
+              <CreditCard className="w-4 h-4 mr-2" /> Ir a cobrar
+            </Boton>
+          )}
+          {puedeEditar &&
+            (estudiante.estadoMatricula === 'pre_registro' || estudiante.estadoMatricula === 'verificado') && (
+              <Boton variante="contorno" onClick={() => void reevaluarAdmision()} cargando={reevaluando}>
+                <RefreshCw className="w-4 h-4 mr-2" /> Reevaluar admisión
+              </Boton>
+            )}
           {puedeEditar && (
             <Boton onClick={() => router.push(`/estudiantes/editar/${estudiante.id}`)}>
               <Edit2 className="w-4 h-4 mr-2" /> Editar
@@ -190,11 +247,25 @@ export default function PerfilEstudiantePage() {
         </div>
       </div>
 
+      {resultadoEvaluacion && (
+        <div
+          className={
+            resultadoEvaluacion.apto
+              ? 'rounded-xl border border-green-200 bg-green-50 dark:bg-green-900/30 px-4 py-3 text-sm text-green-800 dark:text-green-300'
+              : 'rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-300'
+          }
+        >
+          {resultadoEvaluacion.apto
+            ? `Admisión verificada: el estudiante quedó en «${etiquetasEstado[resultadoEvaluacion.estadoMatricula]?.etiqueta || resultadoEvaluacion.estadoMatricula || 'Sin verificar'}.`
+            : `Admisión no aprobada todavía: ${resultadoEvaluacion.motivo || 'Revise los datos en Editar (CI, nombres, título de bachiller) y vuelva a evaluar.'}`}
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Aprobadas</p><p className="text-2xl font-bold text-green-700 dark:text-green-400">{stats?.aprobadas ?? 0}</p></ContenidoTarjeta></Tarjeta>
-        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Reprobadas</p><p className="text-2xl font-bold text-red-600 dark:text-red-400">{stats?.reprobadas ?? 0}</p></ContenidoTarjeta></Tarjeta>
-        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">En curso</p><p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{stats?.enCurso ?? 0}</p></ContenidoTarjeta></Tarjeta>
-        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Promedio (aprobadas)</p><p className="text-2xl font-bold text-foreground">{stats?.promedio ?? 0}</p></ContenidoTarjeta></Tarjeta>
+        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Aprobadas</p><p className="text-2xl font-bold text-green-700 dark:text-green-400">{stats ? stats.aprobadas : '-'}</p></ContenidoTarjeta></Tarjeta>
+        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Reprobadas</p><p className="text-2xl font-bold text-red-600 dark:text-red-400">{stats ? stats.reprobadas : '-'}</p></ContenidoTarjeta></Tarjeta>
+        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">En curso</p><p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{stats ? stats.enCurso : '-'}</p></ContenidoTarjeta></Tarjeta>
+        <Tarjeta variante="conBorde"><ContenidoTarjeta className="p-4"><p className="text-xs text-muted-foreground">Promedio (aprobadas)</p><p className="text-2xl font-bold text-foreground">{stats ? stats.promedio : '-'}</p></ContenidoTarjeta></Tarjeta>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -207,7 +278,7 @@ export default function PerfilEstudiantePage() {
               <Campo etiqueta="Nombres" valor={persona?.nombres} />
               <Campo etiqueta="Apellido paterno" valor={persona?.apellidoPaterno} />
               <Campo etiqueta="Apellido materno" valor={persona?.apellidoMaterno} />
-              <Campo etiqueta="CI" valor={persona?.ci ? `${persona.ci}${persona.ci_issued ? ` ${persona.ci_issued}` : ''}` : '-'} />
+              <Campo etiqueta="CI" valor={persona?.ci} />
               <Campo etiqueta="Fecha de nacimiento" valor={fecha(persona?.fechaNacimiento)} />
               <Campo etiqueta="Lugar de nacimiento" valor={persona?.lugarNacimiento} />
               <Campo etiqueta="Género" valor={persona?.genero} />
@@ -234,11 +305,12 @@ export default function PerfilEstudiantePage() {
               <Campo etiqueta="Plan de estudio" valor={plan?.numeroRm ? `RM ${plan.numeroRm}${plan.version ? ` (v${plan.version})` : ''}` : '-'} />
               <Campo etiqueta="Gestión admisión" valor={estudiante.gestionAdmision} />
               <Campo etiqueta="Fecha admisión" valor={fecha(estudiante.fechaAdmision)} />
-              <Campo etiqueta="Origen" valor="Secretaría" />
+              <Campo etiqueta="Origen" valor={estudiante.origen === 'web' ? 'Web' : 'Secretaría'} />
               <Campo etiqueta="Nro. folder" valor={estudiante.numeroFolder} />
               <Campo etiqueta="Formulario 01" valor={estudiante.codigoFormulario01} />
-              <Campo etiqueta="Título bachiller" valor={estudiante.numeroTituloBachiller} />
-              <Campo etiqueta="Fecha título" valor={fecha(estudiante.fechaTituloBachiller)} />
+              <Campo etiqueta="Título bachiller" valor={persona?.numeroTituloBachiller} />
+              <Campo etiqueta="Fecha título" valor={fecha(persona?.fechaTituloBachiller)} />
+              <Campo etiqueta="Motivo de admisión" valor={estudiante.motivoAdmision || '-'} />
             </div>
           </ContenidoTarjeta>
         </Tarjeta>
@@ -280,7 +352,9 @@ export default function PerfilEstudiantePage() {
               {inscripcionesOrdenadas.length === 0 && (
                 <FilaTabla>
                   <CeldaTabla colSpan={6} className="text-center py-8 text-muted-foreground">
-                    No hay inscripciones registradas para este estudiante.
+                    {errorHistorial
+                      ? `${errorHistorial} Los demás datos del perfil sí están disponibles.`
+                      : 'No hay inscripciones registradas para este estudiante.'}
                   </CeldaTabla>
                 </FilaTabla>
               )}

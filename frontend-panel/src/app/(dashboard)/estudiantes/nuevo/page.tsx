@@ -9,6 +9,9 @@ import { Entrada } from '@/componentes/iu/entrada';
 import { Selector } from '@/componentes/iu/selector';
 import { Modal } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
+import { mensajeDeError } from '@/libreria/utilidades';
+import { tienePermisoModulo } from '@/libreria/autenticacion';
+import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 import { ArrowLeft, Save, Loader2, Star, User, Key } from 'lucide-react';
 
 interface Carrera {
@@ -42,6 +45,11 @@ interface Periodo {
 
 export default function PaginaNuevoEstudiante() {
   const router = useRouter();
+  const { usuario } = usarAlmacenAutenticacion();
+  const puedeGuardar =
+    tienePermisoModulo(usuario, 'personas', 'crear') &&
+    tienePermisoModulo(usuario, 'estudiantes', 'crear');
+  const [personaCreadaId, setPersonaCreadaId] = useState<number | null>(null);
   const [cargando, setCargando] = useState(false);
   const [cargandoCarreras, setCargandoCarreras] = useState(true);
   const [cargandoPlanes, setCargandoPlanes] = useState(false);
@@ -87,6 +95,12 @@ export default function PaginaNuevoEstudiante() {
     obtenerCarreras();
     obtenerGestiones();
   }, []);
+
+  useEffect(() => {
+    if (usuario && !puedeGuardar) {
+      router.replace('/estudiantes');
+    }
+  }, [usuario, puedeGuardar, router]);
 
   useEffect(() => {
     if (datosEstudiante.carreraId) {
@@ -164,6 +178,7 @@ export default function PaginaNuevoEstudiante() {
     const nuevosErrores: Record<string, string> = {};
 
     if (!datosPersona.ci) nuevosErrores.ci = 'CI es requerido';
+    else if (datosPersona.ci.trim().length < 5) nuevosErrores.ci = 'El CI debe tener al menos 5 caracteres';
     if (!datosPersona.nombres) nuevosErrores.nombres = 'Nombres es requerido';
     if (!datosPersona.apellidoPaterno) nuevosErrores.apellidoPaterno = 'Apellido paterno es requerido';
     if (!datosPersona.fechaNacimiento) nuevosErrores.fechaNacimiento = 'Fecha de nacimiento es requerida';
@@ -185,15 +200,27 @@ export default function PaginaNuevoEstudiante() {
     if (!validarFormulario()) return;
 
     setCargando(true);
+    let personaIdCreadoEnEsteIntento: number | null = null;
     try {
-      const cargaPersona = {
+      // El título de bachiller pertenece a la Persona: viaja en /personas, no en /estudiantes.
+      const cargaPersona: Record<string, any> = {
         ...datosPersona,
         genero: datosPersona.genero,
         estado: 'activo',
+        numeroTituloBachiller: datosEstudiante.numeroTituloBachiller.trim() || undefined,
+        fechaTituloBachiller: datosEstudiante.fechaTituloBachiller || undefined,
       };
+      // '' no es un estadoCivil válido para el backend: se omite la clave.
+      if (!datosPersona.estadoCivil) delete cargaPersona.estadoCivil;
 
-      const respuestaPersona = await api.post('/personas', cargaPersona);
-      const personaId = respuestaPersona.data.id;
+      // Reintento tras un fallo del 2º paso: reutiliza la persona ya creada.
+      let personaId = personaCreadaId;
+      if (!personaId) {
+        const respuestaPersona = await api.post('/personas', cargaPersona);
+        personaId = respuestaPersona.data.id;
+        personaIdCreadoEnEsteIntento = personaId;
+        setPersonaCreadaId(personaId);
+      }
 
       const cargaEstudiante = {
         personaId: personaId,
@@ -204,8 +231,6 @@ export default function PaginaNuevoEstudiante() {
         planEstudioId: Number(datosEstudiante.planEstudioId),
         numeroFolder: datosEstudiante.numeroFolder || undefined,
         codigoFormulario01: datosEstudiante.codigoFormulario01 || undefined,
-        numeroTituloBachiller: datosEstudiante.numeroTituloBachiller || undefined,
-        fechaTituloBachiller: datosEstudiante.fechaTituloBachiller || undefined,
         estado: 'activo',
       };
 
@@ -214,15 +239,16 @@ export default function PaginaNuevoEstudiante() {
       if (respuesta.data.usuario) {
         setModalCredenciales(respuesta.data.usuario);
       } else {
-        router.push('/estudiantes');
+        router.push('/estudiantes?guardado=1');
       }
     } catch (error: any) {
       console.error('Error al crear estudiante:', error);
-      if (error.response?.data?.mensaje) {
-        setErrores({ submit: error.response.data.mensaje });
-      } else {
-        setErrores({ submit: 'Error al crear el estudiante' });
-      }
+      const detalle = mensajeDeError(error, 'Error al crear el estudiante');
+      setErrores({
+        submit: personaCreadaId || personaIdCreadoEnEsteIntento
+          ? `${detalle} La persona ya fue creada: al reintentar solo se registrará el estudiante, sin duplicarla.`
+          : detalle,
+      });
     } finally {
       setCargando(false);
     }
@@ -506,6 +532,14 @@ export default function PaginaNuevoEstudiante() {
                   textoAyuda="Se verifica que no exista otro título igual en el sistema."
                 />
               </div>
+              <div>
+                <Entrada
+                  etiqueta="Fecha de Título de Bachiller"
+                  type="date"
+                  value={datosEstudiante.fechaTituloBachiller}
+                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, fechaTituloBachiller: e.target.value })}
+                />
+              </div>
             </div>
           </ContenidoTarjeta>
         </Tarjeta>
@@ -520,7 +554,7 @@ export default function PaginaNuevoEstudiante() {
           <Boton variante="contorno" type="button" onClick={() => router.back()}>
             Cancelar
           </Boton>
-          <Boton type="submit" disabled={cargando}>
+          <Boton type="submit" disabled={cargando || !puedeGuardar}>
             {cargando ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />

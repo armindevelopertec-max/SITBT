@@ -13,13 +13,13 @@ import { mensajeDeError } from '@/libreria/utilidades';
 import { Loader2 } from 'lucide-react';
 
 const etiquetas: Record<string, string> = {
-  pre_registro: 'EN REVISIÓN',
-  verificado: 'APTO PARA INSCRIPCIÓN',
-  rechazado: 'RECHAZADO',
-  pago_parcial: 'PAGO PARCIAL',
-  matriculado: 'INSCRITO',
-  egresado: 'EGRESADO',
-  retirado: 'RETIRADO',
+  pre_registro: 'Pre-registro',
+  verificado: 'Verificado',
+  rechazado: 'Rechazado',
+  pago_parcial: 'Pago parcial',
+  matriculado: 'Inscrito',
+  egresado: 'Egresado',
+  retirado: 'Retirado',
 };
 const variante: Record<string, any> = { pre_registro: 'advertencia', verificado: 'contorno', rechazado: 'error', pago_parcial: 'advertencia', matriculado: 'exito', egresado: 'secundario', retirado: 'error' };
 
@@ -43,7 +43,7 @@ const varianteMatriculaPeriodoMap: Record<string, any> = {
   PENDIENTE: 'error',
   SIN_CARGO: 'secundario',
 };
-const estadosHabilitadosParaCobro = ['matriculado', 'pago_parcial', 'verificado'];
+const estadosHabilitadosParaCobro = ['pre_registro', 'verificado', 'pago_parcial', 'matriculado', 'egresado'];
 
 export default function PaginaAdmisionGestion() {
   const searchParams = useSearchParams();
@@ -51,6 +51,9 @@ export default function PaginaAdmisionGestion() {
   const [estudiantes, setEstudiantes] = useState<any[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mensajeExito, setMensajeExito] = useState<string | null>(null);
+  const [mensajeAccion, setMensajeAccion] = useState<string | null>(null);
+  const [accionEnCurso, setAccionEnCurso] = useState<number | null>(null);
   const [filtro, setFiltro] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [gestion, setGestion] = useState('');
@@ -77,8 +80,18 @@ export default function PaginaAdmisionGestion() {
   const cargar = async () => {
     try {
       setCargando(true); setError(null);
-      const r = await api.get('/estudiantes', { params: { limite: 300 } });
-      const datos = r.data.datos || r.data || [];
+      // Todas las páginas (el límite por página es 100 en el backend).
+      const todos: any[] = [];
+      let pagina = 1;
+      let total = 0;
+      do {
+        const r = await api.get('/estudiantes', { params: { pagina, limite: 100 } });
+        const tramo = r.data.datos || r.data || [];
+        todos.push(...tramo);
+        total = Number(r.data.total ?? todos.length);
+        pagina += 1;
+      } while (todos.length < total && pagina <= 100);
+      const datos = todos;
       const q = busqueda.trim().toLowerCase();
       setEstudiantes(datos.filter((e: any) => {
         if (enlaceEstudianteId && String(e.id) !== enlaceEstudianteId) return false;
@@ -94,10 +107,8 @@ export default function PaginaAdmisionGestion() {
 
   useEffect(() => { cargar(); }, [filtro, busqueda]);
 
-  useEffect(() => {
-    let cancelado = false;
-    (async () => {
-      if (!gestion) return;
+  const cargarMapaCargos = async () => {
+    if (!gestion) return;
       try {
         // El backend limita la consulta a 100 cargos por página: recorremos
         // todas las páginas para no dejar estudiantes sin matrícula del periodo.
@@ -136,19 +147,59 @@ export default function PaginaAdmisionGestion() {
           else estado = 'PENDIENTE';
           mapa[id] = { estado, yaInscritoEnPeriodo };
         }
-        if (!cancelado) setEstadoPeriodoMap(mapa);
-      } catch {
-        if (!cancelado) setEstadoPeriodoMap({});
-      }
-    })();
-    return () => { cancelado = true; };
-  }, [gestion, periodo]);
+    setEstadoPeriodoMap(mapa);
+  } catch {
+    setEstadoPeriodoMap({});
+  }
+  };
+
+  useEffect(() => { void cargarMapaCargos(); }, [gestion, periodo]);
+
+  useEffect(() => {
+    if (searchParams.get('guardado')) {
+      setMensajeExito('Cambios guardados. Revise la situación actualizada del estudiante.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cambiarEstado = async (id: number, estadoMatricula: string) => {
+    const accion = etiquetas[estadoMatricula] || estadoMatricula;
+    if (estadoMatricula === 'rechazado' && !window.confirm('¿Rechazar la admisión de este estudiante? Podrá volver a revisión cuando complete los datos.')) return;
+    if (estadoMatricula === 'retirado' && !window.confirm('¿Retirar a este estudiante? No podrá cobrar ni preinscribirse hasta reincorporarlo.')) return;
+    setAccionEnCurso(id);
+    setMensajeAccion(null);
+    setMensajeExito(null);
     try {
-      await api.patch(`/estudiantes/${id}`, { estadoMatricula });
+      const respuesta = await api.patch(`/estudiantes/${id}`, { estadoMatricula });
+      const resultante = respuesta.data?.estadoMatricula || estadoMatricula;
+      const motivo = respuesta.data?.motivoAdmision;
+      setMensajeExito(
+        `Estado actualizado a «${etiquetas[resultante] || resultante}»${motivo ? `. ${motivo}` : ''}`,
+      );
       await cargar();
-    } catch (e) { alert(mensajeDeError(e, 'No se pudo actualizar el estado')); }
+      await cargarMapaCargos();
+    } catch (e) { setMensajeAccion(mensajeDeError(e, 'No se pudo actualizar el estado')); }
+    finally { setAccionEnCurso(null); }
+  };
+
+  const verificarAptitud = async (id: number) => {
+    setAccionEnCurso(id);
+    setMensajeAccion(null);
+    setMensajeExito(null);
+    try {
+      const respuesta = await api.post(`/estudiantes/${id}/evaluar-admision`);
+      const { apto, motivo, estadoMatricula } = respuesta.data || {};
+      if (apto) {
+        setMensajeExito(
+          `Verificado: el estudiante quedó en «${etiquetas[estadoMatricula] || estadoMatricula || 'Verificado'}».`,
+        );
+      } else {
+        setMensajeAccion(`Todavía no apto: ${motivo || 'revise los datos del estudiante.'}`);
+      }
+      await cargar();
+      await cargarMapaCargos();
+    } catch (e) { setMensajeAccion(mensajeDeError(e, 'No se pudo verificar la admisión')); }
+    finally { setAccionEnCurso(null); }
   };
 
   const gestionSel = gestiones.find((g: any) => g.anio === gestion);
@@ -160,7 +211,7 @@ export default function PaginaAdmisionGestion() {
       <Migas elementos={[{ etiqueta: 'Admisión' }]} />
       <div>
         <h1 className="text-2xl font-bold text-foreground">Gestión de admisión</h1>
-        <p className="text-sm text-muted-foreground">Flujo: Pre-registro (pago inicial permitido) → aprobación automática (sin CI/título de bachiller repetidos ni doble carrera) → APTO PARA INSCRIPCIÓN → paquete de ingreso → MATRICULADO. No se permiten cobros en RECHAZADO/RETIRADO/INACTIVO.</p>
+        <p className="text-sm text-muted-foreground">Flujo: Pre-registro (pago inicial permitido) → Verificado (apto: sin CI/título de bachiller repetidos ni doble carrera) → Pago parcial → Inscrito. No se permiten cobros en Rechazado/Retirado/Inactivo.</p>
         {enlaceEstudianteId && (
           <div className="mt-2 flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <span>Mostrando el estudiante seleccionado. complete los datos faltantes y apruebe la admisión (el pago inicial ya puede registrarse antes).</span>
@@ -168,6 +219,17 @@ export default function PaginaAdmisionGestion() {
           </div>
         )}
       </div>
+
+      {mensajeExito && (
+        <div className="rounded-xl border border-green-200 bg-green-50 dark:bg-green-900/30 px-4 py-3 text-sm text-green-800 dark:text-green-300">
+          {mensajeExito}
+        </div>
+      )}
+      {mensajeAccion && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          {mensajeAccion}
+        </div>
+      )}
 
       <Tarjeta variante="conBorde" className="rounded-2xl">
         <div className="flex flex-wrap items-end gap-3 border-b border-border p-5">
@@ -237,7 +299,8 @@ export default function PaginaAdmisionGestion() {
                 {estudiantes.map((e) => {
                   const infoPeriodo = estadoPeriodoMap[e.id] || { estado: 'SIN_CARGO', yaInscritoEnPeriodo: false };
                   const habilitadoParaCobro = estadosHabilitadosParaCobro.includes(e.estadoMatricula);
-                  const datosCompletos = Boolean(String(e.numeroTituloBachiller || '').trim());
+                  const datosCompletos = Boolean(String(e.persona?.numeroTituloBachiller || '').trim());
+                  const accionando = accionEnCurso === e.id;
                   const etiquetaMatriculaPeriodo = e.estadoMatricula === 'pre_registro' && infoPeriodo.estado === 'PAGADO_SIN_INSCRIPCION'
                     ? 'PAGO INICIAL · PENDIENTE ADMISIÓN'
                     : etiquetaMatriculaPeriodoMap[infoPeriodo.estado] || infoPeriodo.estado;
@@ -249,22 +312,41 @@ export default function PaginaAdmisionGestion() {
                     <CeldaTabla className="font-medium">{e.persona?.nombres} {e.persona?.apellidoPaterno}</CeldaTabla>
                     <CeldaTabla>{e.persona?.ci}</CeldaTabla>
                     <CeldaTabla>{e.periodoIngreso?.numero ? `${e.periodoIngreso.numero}/${e.gestionAdmision}` : e.gestionAdmision || '-'}</CeldaTabla>
-                    <CeldaTabla><Insignia variante={variante[e.estadoMatricula] || 'contorno'}>{etiquetas[e.estadoMatricula] || e.estadoMatricula}</Insignia></CeldaTabla>
+                    <CeldaTabla>
+                      <Insignia variante={variante[e.estadoMatricula] || 'contorno'}>{etiquetas[e.estadoMatricula] || e.estadoMatricula}</Insignia>
+                      {e.motivoAdmision && (
+                        <p className="mt-1 max-w-55 text-xs text-muted-foreground">{e.motivoAdmision}</p>
+                      )}
+                    </CeldaTabla>
                     <CeldaTabla><Insignia variante={varianteMatriculaPeriodo}>{etiquetaMatriculaPeriodo}</Insignia></CeldaTabla>
                     <CeldaTabla className="text-right">
                       <div className="flex justify-end gap-2 flex-wrap">
-                        {(e.estadoMatricula === 'pre_registro' || e.estadoMatricula === 'verificado' || e.estadoMatricula === 'rechazado' || e.estadoMatricula === 'pago_parcial' || (habilitadoParaCobro && !datosCompletos)) && (
-                          <a href={`/estudiantes/editar/${e.id}`}><Boton tamano="pequeno" variante="fantasma">Completar datos</Boton></a>
+                        {(e.estadoMatricula === 'pre_registro' || e.estadoMatricula === 'verificado' || e.estadoMatricula === 'rechazado' || e.estadoMatricula === 'retirado' || e.estadoMatricula === 'pago_parcial' || (habilitadoParaCobro && !datosCompletos)) && (
+                          <a href={`/estudiantes/editar/${e.id}?desde=admision`}><Boton tamano="pequeno" variante="fantasma">Completar datos</Boton></a>
                         )}
-                        {e.estadoMatricula === 'pre_registro' && <span className="text-xs text-muted-foreground">Aprobación automática al validar datos (incluye título de bachiller)</span>}
-                        {e.estadoMatricula === 'rechazado' && <Boton tamano="pequeno" variante="contorno" onClick={() => cambiarEstado(e.id, 'pre_registro')}>Volver a revisión</Boton>}
-                        {e.estadoMatricula === 'retirado' && <Boton tamano="pequeno" variante="contorno" onClick={() => cambiarEstado(e.id, 'verificado')}>Reincorporar (APTO)</Boton>}
+                        {(e.estadoMatricula === 'pre_registro' || e.estadoMatricula === 'verificado' || e.estadoMatricula === 'rechazado') && (
+                          <Boton tamano="pequeno" variante="contorno" onClick={() => void verificarAptitud(e.id)} cargando={accionando}>
+                            Verificar aptitud
+                          </Boton>
+                        )}
+                        {['pre_registro', 'verificado', 'pago_parcial', 'matriculado'].includes(e.estadoMatricula) && (
+                          <Boton tamano="pequeno" variante="fantasma" onClick={() => void cambiarEstado(e.id, 'rechazado')} cargando={accionando}>
+                            Rechazar
+                          </Boton>
+                        )}
+                        {['verificado', 'pago_parcial', 'matriculado'].includes(e.estadoMatricula) && (
+                          <Boton tamano="pequeno" variante="fantasma" onClick={() => void cambiarEstado(e.id, 'retirado')} cargando={accionando}>
+                            Retirar
+                          </Boton>
+                        )}
+                        {e.estadoMatricula === 'rechazado' && <Boton tamano="pequeno" variante="contorno" onClick={() => void cambiarEstado(e.id, 'pre_registro')} cargando={accionando}>Volver a revisión</Boton>}
+                        {e.estadoMatricula === 'retirado' && <Boton tamano="pequeno" variante="contorno" onClick={() => void cambiarEstado(e.id, 'pre_registro')} cargando={accionando}>Reincorporar</Boton>}
                         {infoPeriodo.estado === 'MATRICULADO' && (
-                          <a href={`/preinscripcion?estudianteId=${e.id}`}><Boton tamano="pequeno" variante="fantasma">Ver inscripción</Boton></a>
+                          <a href={`/preinscripcion?estudianteId=${e.id}&gestion=${encodeURIComponent(gestion)}&periodo=${encodeURIComponent(periodo)}`}><Boton tamano="pequeno" variante="fantasma">Ver inscripción</Boton></a>
                         )}
                         {infoPeriodo.estado === 'PAGADO_SIN_INSCRIPCION' && habilitadoParaCobro && (
                           datosCompletos
-                            ? <a href={`/preinscripcion?estudianteId=${e.id}`}><Boton tamano="pequeno" variante="contorno">Ir a preinscripción</Boton></a>
+                            ? <a href={`/preinscripcion?estudianteId=${e.id}&gestion=${encodeURIComponent(gestion)}&periodo=${encodeURIComponent(periodo)}`}><Boton tamano="pequeno" variante="contorno">Ir a preinscripción</Boton></a>
                             : <span className="text-xs text-amber-700">Registre el título de bachiller antes de preinscribir</span>
                         )}
                         {habilitadoParaCobro && infoPeriodo.estado !== 'MATRICULADO' && infoPeriodo.estado !== 'PAGADO_SIN_INSCRIPCION' && (

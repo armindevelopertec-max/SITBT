@@ -12,6 +12,8 @@ import { Insignia } from '@/componentes/iu/insignia';
 import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
 import { Plus, Search, Edit2, Trash2, Loader2, User, Eye, Key, Filter, CreditCard } from 'lucide-react';
 import { api } from '@/libreria/api';
+import { formatearFechaCalendario, mensajeDeError } from '@/libreria/utilidades';
+import { codigosRol } from '@/libreria/autenticacion';
 import { Estudiante } from '@/tipos';
 import { Selector } from '@/componentes/iu/selector';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
@@ -39,8 +41,12 @@ export default function SeccionEstudiantes() {
   const router = useRouter();
   const { usuario } = usarAlmacenAutenticacion();
   const puedeCrear = tienePermiso(usuario?.permisos, usuario?.rol, 'crear');
+  const puedeLeer = tienePermiso(usuario?.permisos, usuario?.rol, 'leer');
   const puedeEditar = tienePermiso(usuario?.permisos, usuario?.rol, 'actualizar');
   const puedeEliminar = tienePermiso(usuario?.permisos, usuario?.rol, 'eliminar');
+  const esAdministrador = codigosRol(usuario).includes('administrador');
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([]);
   const [cargando, setCargando] = useState(true);
   const [terminoBusqueda, setTerminoBusqueda] = useState('');
@@ -48,12 +54,15 @@ export default function SeccionEstudiantes() {
   const [pagina, setPagina] = useState(1);
 
   const [estudianteEliminando, setEstudianteEliminando] = useState<Estudiante | null>(null);
-  const [modalCredenciales, setModalCredenciales] = useState<{ nombreUsuario: string; contrasena: string; nombre: string; estudianteId: number; personaId: number } | null>(null);
+  const [modalCredenciales, setModalCredenciales] = useState<{ nombreUsuario: string; nombre: string; estudianteId: number; personaId: number; ci: string; contrasenaNueva?: string } | null>(null);
   const [cargandoRestablecer, setCargandoRestablecer] = useState(false);
   const [cargandoFormulario, setCargandoFormulario] = useState(false);
 
   useEffect(() => {
     obtenerEstudiantes();
+    if (new URLSearchParams(window.location.search).get('guardado')) {
+      setMensajeExito('Cambios guardados correctamente.');
+    }
   }, []);
 
   const obtenerEstudiantes = async () => {
@@ -72,8 +81,10 @@ export default function SeccionEstudiantes() {
         paginaActual += 1;
       } while (acumulados.length < total && paginaActual <= 100);
       setEstudiantes(acumulados);
+      setErrorCarga(null);
     } catch (error) {
       console.error('Error al cargar estudiantes:', error);
+      setErrorCarga(mensajeDeError(error, 'No se pudieron cargar los estudiantes'));
     } finally {
       setCargando(false);
     }
@@ -129,6 +140,7 @@ export default function SeccionEstudiantes() {
   }, [pagina, totalPaginas]);
 
   const obtenerInsigniaEstado = (estado: string) => {
+    if (!estado) return <Insignia className="bg-muted text-foreground">Sin estado</Insignia>;
     const configuracion = etiquetasEstado[estado] || { etiqueta: estado, color: 'bg-muted text-foreground' };
     return <Insignia className={configuracion.color}>{configuracion.etiqueta}</Insignia>;
   };
@@ -139,19 +151,18 @@ export default function SeccionEstudiantes() {
     try {
       await api.delete(`/estudiantes/${estudianteEliminando.id}`);
       setEstudianteEliminando(null);
+      setMensajeExito('Estudiante eliminado correctamente.');
       obtenerEstudiantes();
     } catch (error: any) {
       console.error('Error al eliminar estudiante:', error);
-      import('@/libreria/utilidades').then(({ mensajeDeError }) => {
-        alert(mensajeDeError(error, 'Error al eliminar estudiante'));
-      }).catch(() => {
-        alert('Error al eliminar estudiante');
-      });
+      alert(mensajeDeError(error, 'Error al eliminar estudiante'));
     } finally {
       setCargandoFormulario(false);
     }
   };
 
+  // La contraseña actual nunca se muestra (solo existe su hash): el modal
+  // solo exhibe una contraseña NUEVA después de restablecerla con éxito.
   const verCredenciales = async (estudiante: Estudiante) => {
     try {
       const respuesta = await api.get(`/usuarios?personaId=${estudiante.personaId}`);
@@ -159,36 +170,55 @@ export default function SeccionEstudiantes() {
       const persona = estudiante.persona;
       const nombre = persona ? `${persona.nombres} ${persona.apellidoPaterno}` : 'Estudiante';
 
-      if (usuarios && usuarios.length > 0 && persona) {
-        const usuario = usuarios[0];
-        const nuevaContrasena = `${persona.ci}-${new Date().getFullYear()}`;
-        setModalCredenciales({ nombreUsuario: usuario.nombreUsuario, contrasena: nuevaContrasena, nombre, estudianteId: estudiante.id, personaId: estudiante.personaId });
+      if (usuarios && usuarios.length > 0) {
+        setModalCredenciales({
+          nombreUsuario: usuarios[0].nombreUsuario,
+          nombre,
+          estudianteId: estudiante.id,
+          personaId: estudiante.personaId,
+          ci: persona?.ci || '',
+        });
       } else {
-        setModalCredenciales({ nombreUsuario: 'No tiene usuario', contrasena: '', nombre, estudianteId: estudiante.id, personaId: estudiante.personaId });
+        setModalCredenciales({
+          nombreUsuario: 'No tiene usuario',
+          nombre,
+          estudianteId: estudiante.id,
+          personaId: estudiante.personaId,
+          ci: persona?.ci || '',
+        });
       }
     } catch (error) {
       console.error('Error al obtener usuario:', error);
-      setModalCredenciales({ nombreUsuario: 'Error al cargar', contrasena: '', nombre: estudiante.persona?.nombres || '', estudianteId: estudiante.id, personaId: estudiante.personaId });
+      setModalCredenciales({
+        nombreUsuario: 'Error al cargar',
+        nombre: estudiante.persona?.nombres || '',
+        estudianteId: estudiante.id,
+        personaId: estudiante.personaId,
+        ci: estudiante.persona?.ci || '',
+      });
     }
   };
 
   const restablecerContrasena = async () => {
     if (!modalCredenciales) return;
+    if (!modalCredenciales.ci) {
+      alert('No se puede generar la contraseña: falta el CI del estudiante.');
+      return;
+    }
     setCargandoRestablecer(true);
     try {
       const respuesta = await api.get(`/usuarios?personaId=${modalCredenciales.personaId}`);
       const usuarios = respuesta.data.datos;
-      if (usuarios && usuarios.length > 0) {
-        await api.post(`/usuarios/${usuarios[0].id}/cambiar-contrasena`, { nuevaContrasena: modalCredenciales.contrasena });
+      if (!usuarios || usuarios.length === 0) {
+        alert('Este estudiante no tiene un usuario asignado; no hay contraseña para restablecer.');
+        return;
       }
-      setModalCredenciales(null);
+      const nuevaContrasena = `${modalCredenciales.ci}-${new Date().getFullYear()}`;
+      await api.post(`/usuarios/${usuarios[0].id}/cambiar-contrasena`, { nuevaContrasena });
+      setModalCredenciales({ ...modalCredenciales, contrasenaNueva: nuevaContrasena });
     } catch (error) {
       console.error('Error al restablecer contraseña:', error);
-      import('@/libreria/utilidades').then(({ mensajeDeError }) => {
-        alert(mensajeDeError(error, 'Error al restablecer la contraseña'));
-      }).catch(() => {
-        alert('Error al restablecer la contraseña');
-      });
+      alert(mensajeDeError(error, 'Error al restablecer la contraseña'));
     } finally {
       setCargandoRestablecer(false);
     }
@@ -204,6 +234,19 @@ export default function SeccionEstudiantes() {
 
   return (
     <div className="space-y-6">
+      {mensajeExito && (
+        <div className="rounded-xl border border-green-200 bg-green-50 dark:bg-green-900/30 px-4 py-3 text-sm text-green-800 dark:text-green-300">
+          {mensajeExito}
+        </div>
+      )}
+      {errorCarga && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 dark:bg-red-900/30 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+          <span>{errorCarga}.</span>
+          <Boton variante="contorno" tamano="pequeno" type="button" onClick={() => void obtenerEstudiantes()}>
+            Reintentar
+          </Boton>
+        </div>
+      )}
       <div className="flex items-center justify-end">
         {puedeCrear && (
           <Boton onClick={() => router.push('/estudiantes/nuevo')}>
@@ -265,31 +308,47 @@ export default function SeccionEstudiantes() {
                     {estudiante.persona?.nombres} {estudiante.persona?.apellidoPaterno} {estudiante.persona?.apellidoMaterno}
                   </CeldaTabla>
                   <CeldaTabla>{estudiante.codigoInscripcion}</CeldaTabla>
-                  <CeldaTabla>{obtenerInsigniaEstado(estudiante.estadoMatricula || 'matriculado')}</CeldaTabla>
-                  <CeldaTabla>{new Date(estudiante.fechaAdmision).toLocaleDateString('es-BO')}</CeldaTabla>
+                  <CeldaTabla>{obtenerInsigniaEstado(estudiante.estadoMatricula || '')}</CeldaTabla>
+                  <CeldaTabla>{formatearFechaCalendario(estudiante.fechaAdmision)}</CeldaTabla>
                   <CeldaTabla>
                     <div className="flex items-center gap-2">
-                      {estudiante.estadoMatricula === 'pre_registro' && (
-                        <Boton variante="contorno" tamano="pequeno" title="Registrar pago inicial" onClick={() => router.push(`/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`)}>
+                      {['pre_registro', 'verificado', 'pago_parcial'].includes(estudiante.estadoMatricula || '') && (
+                        <Boton
+                          variante="contorno"
+                          tamano="pequeno"
+                          title="Registrar pago inicial"
+                          onClick={() =>
+                            router.push(
+                              estudiante.estadoMatricula === 'pre_registro'
+                                ? `/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`
+                                : `/cobranzas?estudianteId=${estudiante.id}`,
+                            )
+                          }
+                        >
                           <CreditCard className="w-3.5 h-3.5 mr-1" /> Ir a cobrar
                         </Boton>
                       )}
-                      <Boton variante="fantasma" tamano="icono" title="Ver perfil" onClick={() => router.push(`/estudiantes/${estudiante.id}`)}>
-                        <User className="w-4 h-4" />
-                      </Boton>
-                      <Boton variante="fantasma" tamano="icono" title="Ver credenciales" onClick={() => verCredenciales(estudiante)}>
-                        <Eye className="w-4 h-4" />
-                      </Boton>
+                      {puedeLeer && (
+                        <Boton variante="fantasma" tamano="icono" title="Ver perfil" onClick={() => router.push(`/estudiantes/${estudiante.id}`)}>
+                          <User className="w-4 h-4" />
+                        </Boton>
+                      )}
+                      {esAdministrador && (
+                        <Boton variante="fantasma" tamano="icono" title="Ver credenciales" onClick={() => verCredenciales(estudiante)}>
+                          <Eye className="w-4 h-4" />
+                        </Boton>
+                      )}
                       {puedeEditar && (
                         <Boton variante="fantasma" tamano="icono" title="Editar" onClick={() => router.push(`/estudiantes/editar/${estudiante.id}`)}>
                           <Edit2 className="w-4 h-4" />
                         </Boton>
                       )}
-                      {puedeEliminar && (
-                        <Boton variante="fantasma" tamano="icono" title="Eliminar" onClick={() => setEstudianteEliminando(estudiante)}>
-                          <Trash2 className="w-4 h-4 text-red-500" />
-                        </Boton>
-                      )}
+                      {puedeEliminar &&
+                        ['pre_registro', 'verificado', 'rechazado'].includes(estudiante.estadoMatricula || '') && (
+                          <Boton variante="fantasma" tamano="icono" title="Eliminar" onClick={() => setEstudianteEliminando(estudiante)}>
+                            <Trash2 className="w-4 h-4 text-red-500" />
+                          </Boton>
+                        )}
                     </div>
                   </CeldaTabla>
                 </FilaTabla>
@@ -297,7 +356,11 @@ export default function SeccionEstudiantes() {
               {estudiantesFiltrados.length === 0 && (
                 <FilaTabla>
                   <CeldaTabla colSpan={6} className="text-center py-8 text-muted-foreground">
-                    {terminoBusqueda || filtroEstado ? 'No se encontraron estudiantes' : 'No hay estudiantes registrados'}
+                    {errorCarga
+                      ? 'No se pudieron cargar los estudiantes (ver mensaje arriba).'
+                      : terminoBusqueda || filtroEstado
+                        ? 'No se encontraron estudiantes'
+                        : 'No hay estudiantes registrados'}
                   </CeldaTabla>
                 </FilaTabla>
               )}
@@ -321,7 +384,7 @@ export default function SeccionEstudiantes() {
         alCerrar={() => setEstudianteEliminando(null)}
         alConfirmar={eliminar}
         titulo="Eliminar Estudiante"
-        mensaje={`¿Está seguro de eliminar al estudiante "${estudianteEliminando?.persona?.nombres} ${estudianteEliminando?.persona?.apellidoPaterno}"? Esta acción no se puede deshacer.`}
+        mensaje={`¿Está seguro de eliminar al estudiante "${estudianteEliminando?.persona?.nombres} ${estudianteEliminando?.persona?.apellidoPaterno}"? Se eliminará también su usuario asociado. Esta acción no se puede deshacer.`}
         textoConfirmar="Eliminar"
         variante="destructivo"
         cargando={cargandoFormulario}
@@ -344,18 +407,28 @@ export default function SeccionEstudiantes() {
               <div className="flex items-center gap-3">
                 <Key className="w-5 h-5 text-muted-foreground" />
                 <div>
-                  <p className="text-xs text-muted-foreground">Contraseña temporal</p>
-                  <p className="font-mono font-medium text-green-600 dark:text-green-400">{modalCredenciales.contrasena}</p>
+                  <p className="text-xs text-muted-foreground">Contraseña</p>
+                  {modalCredenciales.contrasenaNueva ? (
+                    <p className="font-mono font-medium text-green-600 dark:text-green-400">{modalCredenciales.contrasenaNueva}</p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No mostrada: se genera recién al restablecer.</p>
+                  )}
                 </div>
               </div>
             </div>
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              ⚠️ Esta contraseña es temporal. El estudiante debe cambiarla después de iniciar sesión.
-            </p>
+            {modalCredenciales.contrasenaNueva ? (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                ⚠️ Guarde esta contraseña ahora: es la única vez que se muestra. Es temporal y el estudiante debe cambiarla después de iniciar sesión.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                La contraseña actual no se puede consultar (solo se guarda cifrada). Al generar una nueva, la anterior dejará de funcionar.
+              </p>
+            )}
             <div className="flex justify-end gap-3">
               <Boton variante="contorno" onClick={() => setModalCredenciales(null)}>Cerrar</Boton>
               <Boton onClick={restablecerContrasena} cargando={cargandoRestablecer} disabled={modalCredenciales.nombreUsuario === 'No tiene usuario' || modalCredenciales.nombreUsuario === 'Error al cargar'}>
-                Restablecer Contraseña
+                {modalCredenciales.contrasenaNueva ? 'Generar otra nueva contraseña' : 'Generar nueva contraseña'}
               </Boton>
             </div>
           </div>

@@ -38,6 +38,8 @@ export interface Persona {
   telefono?: string | null;
   correo?: string | null;
   direccion?: string | null;
+  numeroTituloBachiller?: string | null;
+  fechaTituloBachiller?: string | null;
   fotoUrl?: string | null;
   estado?: 'activo' | 'inactivo';
   creadoEn?: string;
@@ -122,8 +124,6 @@ export interface Estudiante {
   id: number;
   personaId: number;
   persona?: Persona;
-  numeroTituloBachiller?: string | null;
-  fechaTituloBachiller?: string | null;
   gestionAdmision?: string | null;
   numeroFolder?: string | null;
   codigoInscripcion: string;
@@ -133,7 +133,9 @@ export interface Estudiante {
   planEstudioId?: number;
   fechaAdmision: string;
   estado: 'activo' | 'egresado' | 'titulado' | 'congelado' | 'baja';
-  estadoMatricula?: 'pre_registro' | 'verificado' | 'matriculado' | 'egresado' | 'retirado';
+  estadoMatricula?: 'pre_registro' | 'verificado' | 'rechazado' | 'pago_parcial' | 'matriculado' | 'egresado' | 'retirado';
+  motivoAdmision?: string | null;
+  aptoAdmision?: boolean;
   origen?: 'web' | 'secretaria';
   solicitudAdmisionId?: string | null;
   verificadoPor?: number | null;

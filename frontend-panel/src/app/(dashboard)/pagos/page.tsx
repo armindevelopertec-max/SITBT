@@ -371,12 +371,18 @@ export default function PaginaPagos() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Gestión de pagos</h1>
-          <p className="text-sm text-muted-foreground">Registra y controla los pagos de matrícula y semestrales.</p>
+          <p className="text-sm text-muted-foreground">Histórico de pagos registrados (solo lectura).</p>
         </div>
-        <Boton onClick={abrirModalNuevo}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nuevo pago
-        </Boton>
+        <Link href="/cobranzas">
+          <Boton>
+            <Plus className="mr-2 h-4 w-4" />
+            Registrar cobro en Cobranzas
+          </Boton>
+        </Link>
+      </div>
+
+      <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+        Esta pantalla es solo lectura: el módulo Pagos ya no registra cobros. Todos los cobros nuevos (cargo + abono) se hacen en <Link href="/cobranzas" className="font-medium underline">Cobranzas</Link>.
       </div>
 
       {error && (
@@ -456,7 +462,7 @@ export default function PaginaPagos() {
               <p className="max-w-sm text-sm text-muted-foreground">
                 {hayFiltros
                   ? 'Prueba con otro término de búsqueda o ajusta los filtros.'
-                  : 'Registra el primer pago con el botón «Nuevo pago».'}
+                  : 'Los cobros nuevos se registran en Cobranzas.'}
               </p>
             </div>
           ) : (
@@ -524,32 +530,21 @@ export default function PaginaPagos() {
                       </CeldaTabla>
                       <CeldaTabla className="text-right">
                         <div className="flex items-center justify-end gap-1">
-                          {esPagoSemestralPeriodoActual(pago) &&
-                            (pago.estado === 'pagado' || pago.estado === 'pendiente') && (
-                              <Link
-                                href={`/preinscripcion?estudianteId=${pago.estudianteId}&gestion=${pago.gestion}&periodo=${pago.periodo}`}
-                              >
-                                <Boton
-                                  variante="fantasma"
-                                  tamano="icono"
-                                  title="Continuar preinscripción"
-                                >
-                                  <ArrowRight className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                                </Boton>
-                              </Link>
-                            )}
-                          {pago.estado === 'pagado' ? (
-                            <Boton
-                              variante="fantasma"
-                              tamano="icono"
-                              title="Anular pago (no elimina el registro)"
-                              onClick={() => setPagoAnulando(pago)}
+                          {esPagoSemestralPeriodoActual(pago) && pago.estado === 'pagado' ? (
+                            <Link
+                              href={`/preinscripcion?estudianteId=${pago.estudianteId}&gestion=${pago.gestion}&periodo=${pago.periodo}`}
                             >
-                              <Ban className="h-4 w-4 text-red-500" />
-                            </Boton>
-                          ) : !esPagoSemestralPeriodoActual(pago) ? (
+                              <Boton
+                                variante="fantasma"
+                                tamano="icono"
+                                title="Continuar preinscripción"
+                              >
+                                <ArrowRight className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                              </Boton>
+                            </Link>
+                          ) : (
                             <span className="text-xs text-muted-foreground">—</span>
-                          ) : null}
+                          )}
                         </div>
                       </CeldaTabla>
                     </FilaTabla>

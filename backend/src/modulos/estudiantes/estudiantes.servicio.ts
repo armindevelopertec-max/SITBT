@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
+import { CargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
 import { Persona } from '../../entidades/persona.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
@@ -115,6 +116,7 @@ export class ServicioEstudiantes {
       const antes = { estadoMatricula: estudiante.estadoMatricula };
       estudiante.estadoMatricula = EstadoMatriculaEstudiante.VERIFICADO;
       estudiante.fechaVerificacion = new Date();
+      estudiante.verificadoPor = usuarioId ?? estudiante.verificadoPor;
       await this.repositorioEstudiante.save(estudiante);
       await this.servicioAuditoria.crear({
         usuarioId,
@@ -131,6 +133,7 @@ export class ServicioEstudiantes {
       // Si faltan datos o aparece un duplicado, vuelve a revisión hasta completarlos.
       const antes = { estadoMatricula: estudiante.estadoMatricula };
       estudiante.estadoMatricula = EstadoMatriculaEstudiante.PRE_REGISTRO;
+      estudiante.fechaVerificacion = null as any;
       await this.repositorioEstudiante.save(estudiante);
       await this.servicioAuditoria.crear({
         usuarioId,
@@ -250,7 +253,7 @@ export class ServicioEstudiantes {
       };
     });
 
-    await this.evaluarAptitudAdmision(creado.estudiante.id);
+    // obtenerUno evalúa la aptitud y adjunta motivoAdmision/aptoAdmision.
     return { ...creado, estudiante: await this.obtenerUno(creado.estudiante.id) };
   }
 
@@ -308,19 +311,37 @@ export class ServicioEstudiantes {
       ) {
         const evaluacion = await this.evaluarAptitudAdmision(item.id);
         item.estadoMatricula = evaluacion.estadoMatricula;
+        (item as any).motivoAdmision = evaluacion.motivo ?? null;
+        (item as any).aptoAdmision = evaluacion.apto;
       }
     }
 
     return { datos, total, pagina, limite };
   }
 
-  async obtenerUno(id: number): Promise<Estudiante> {
+  async obtenerUno(
+    id: number,
+    usuarioId?: number,
+    opciones: { evaluarAdmision?: boolean } = {},
+  ): Promise<Estudiante> {
     const estudiante = await this.repositorioEstudiante.findOne({
       where: { id },
       relations: ['persona', 'carrera', 'plan_estudio', 'periodoIngreso'],
     });
     if (!estudiante) {
       throw new NotFoundException(`Estudiante con ID ${id} no encontrado`);
+    }
+    // Misma evaluación automática que en el listado (solo pre_registro/verificado),
+    // para que lista y detalle muestren el mismo estado y su motivo.
+    if (
+      opciones.evaluarAdmision !== false &&
+      (estudiante.estadoMatricula === EstadoMatriculaEstudiante.PRE_REGISTRO ||
+        estudiante.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO)
+    ) {
+      const evaluacion = await this.evaluarAptitudAdmision(id, usuarioId);
+      estudiante.estadoMatricula = evaluacion.estadoMatricula;
+      (estudiante as any).motivoAdmision = evaluacion.motivo ?? null;
+      (estudiante as any).aptoAdmision = evaluacion.apto;
     }
     return estudiante;
   }
@@ -376,12 +397,27 @@ export class ServicioEstudiantes {
       valorNuevo: JSON.stringify(actualizarEstudianteDto),
     });
 
-    await this.evaluarAptitudAdmision(id, usuarioId);
-    return this.obtenerUno(id);
+    // obtenerUno reevalúa la aptitud (con auditoría del usuario) y adjunta el motivo.
+    return this.obtenerUno(id, usuarioId);
   }
 
   async eliminar(id: number, usuarioId?: number): Promise<void> {
-    const estudiante = await this.obtenerUno(id);
+    const estudiante = await this.obtenerUno(id, undefined, { evaluarAdmision: false });
+
+    // No borrar en cascada a quien ya tiene historial: se pierde el registro
+    // académico y de cobros. Para esos casos corresponde baja/retiro, no eliminar.
+    const gestorConteo = this.repositorioEstudiante.manager;
+    const [conInscripciones, conPagos, conCargos] = await Promise.all([
+      gestorConteo.count(Inscripcion, { where: { estudianteId: id } }),
+      gestorConteo.count(Pago, { where: { estudianteId: id } }),
+      gestorConteo.count(CargoEstudiante, { where: { estudianteId: id } }),
+    ]);
+    if (conInscripciones + conPagos + conCargos > 0) {
+      throw new BadRequestException(
+        'No se puede eliminar al estudiante porque tiene historial (inscripciones, pagos o cargos). ' +
+          'Si corresponde, regístrelo en estado de baja o retiro desde Admisión.',
+      );
+    }
     const personaId = estudiante.personaId;
     const resumenEliminado = {
       id: estudiante.id,

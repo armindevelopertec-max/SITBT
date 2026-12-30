@@ -41,11 +41,14 @@ interface Estudiante {
   id: number;
   codigoInscripcion: string;
   gestionAdmision: string;
+  estadoMatricula?: string;
+  estado?: string;
   persona?: {
     ci: string;
     nombres: string;
     apellidoPaterno: string;
     apellidoMaterno: string;
+    numeroTituloBachiller?: string | null;
   };
   carrera?: {
     id: number;
@@ -59,7 +62,7 @@ interface Estudiante {
 
 interface EstadoPagos {
   puedeInscribir: boolean;
-  pagosFaltantes: { tipo: string; concepto: string; monto: number }[];
+  pagosFaltantes: { tipo: string; concepto: string; monto: number; cargoId?: number }[];
   pagosRealizados: { tipo: string; concepto: string; monto: number; fechaPago: string }[];
   esEstudianteNuevo: boolean;
 }
@@ -129,6 +132,7 @@ interface Grupo {
   carreraId: number;
   turnoId: number;
   capacidad: number;
+  ocupados?: number;
   turno?: { id: number; codigo: string; nombre: string };
 }
 
@@ -183,6 +187,17 @@ export default function PaginaPreinscripcion() {
   const [periodoActual, setPeriodoActual] = useState<string>('I');
   const [gestionActual, setGestionActual] = useState<string>(new Date().getFullYear().toString());
   const [gestionCargada, setGestionCargada] = useState(false);
+  const [hayPeriodoAbierto, setHayPeriodoAbierto] = useState(false);
+  const [materiasBloqueadasData, setMateriasBloqueadasData] = useState<
+    { materiaId: number; materiaNombre: string; razon: string }[]
+  >([]);
+  const [mensajeCalculo, setMensajeCalculo] = useState<string | null>(null);
+  const solicitudBusquedaRef = useRef(0);
+  // Gestión/período vigentes para las llamadas (admite el override por URL
+  // de la preselección sin depender del timing del estado de React).
+  const gestionPeriodoRef = useRef<{ gestion: string; periodo: string }>({ gestion: '', periodo: '' });
+  const gestionVigente = () => gestionPeriodoRef.current.gestion || gestionActual;
+  const periodoVigente = () => gestionPeriodoRef.current.periodo || periodoActual;
   const preseleccionRef = useRef(false);
   const [resultadoInscripcion, setResultadoInscripcion] = useState<any>(null);
 
@@ -251,11 +266,14 @@ export default function PaginaPreinscripcion() {
   const imprimirBoleta = () => {
     const contenido = document.getElementById('boleta-asignacion-print');
     if (!contenido) {
-      window.print();
+      setError('La boleta aún no está disponible para imprimir. Ábrala desde «Ver boleta de inscripción» e inténtelo de nuevo.');
       return;
     }
     const ventana = window.open('', '_blank', 'width=980,height=900');
-    if (!ventana) return;
+    if (!ventana) {
+      setError('El navegador bloqueó la ventana de impresión de la boleta. Permita ventanas emergentes e inténtelo de nuevo.');
+      return;
+    }
     ventana.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"/>
       <title>Boleta de Inscripción</title>
       <style>
@@ -423,11 +441,17 @@ export default function PaginaPreinscripcion() {
       tipoDocumento === 'credencial' && datosCredencialDocumento
         ? datosCredencialDocumento
         : construirDatosCredencial();
-    if (!datos) return;
+    if (!datos) {
+      setError('La credencial aún no está disponible para imprimir. Ábrala primero e inténtelo de nuevo.');
+      return;
+    }
     const nombreCompleto = [datos.apellidoPaterno, datos.apellidoMaterno, datos.nombres].filter(Boolean).join(' ');
     const apellidos = [datos.apellidoPaterno, datos.apellidoMaterno].filter(Boolean).join(' ');
     const ventana = window.open('', '_blank', 'width=980,height=700');
-    if (!ventana) return;
+    if (!ventana) {
+      setError('El navegador bloqueó la ventana de impresión de la credencial. Permita ventanas emergentes e inténtelo de nuevo.');
+      return;
+    }
     const esc = (v: string) => (v || '—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const instName = 'Instituto Tecnológico “Boliviana de Tecnología”';
     const instUpper = instName.toUpperCase();
@@ -562,14 +586,27 @@ export default function PaginaPreinscripcion() {
     try {
       const respuesta = await api.get('/gestiones/actual');
       if (respuesta.data) {
-        setGestionActual(respuesta.data.anio);
+        const anio = respuesta.data.anio;
         const periodoAbierto = respuesta.data.periodos?.find((periodo: any) => periodo.estado === 'abierto');
+        setGestionActual(anio);
+        setHayPeriodoAbierto(!!periodoAbierto);
         if (periodoAbierto) {
           setPeriodoActual(periodoAbierto.numero);
+        }
+        gestionPeriodoRef.current = {
+          gestion: anio,
+          periodo: periodoAbierto?.numero || '',
+        };
+        if (!periodoAbierto) {
+          setError(
+            `No hay un período abierto en la gestión ${anio}: la preinscripción está deshabilitada hasta abrir un período.`,
+          );
         }
       }
     } catch (error) {
       console.error('Error al obtener la gestión:', error);
+      setHayPeriodoAbierto(false);
+      setError(mensajeDeError(error, 'No se pudo cargar la gestión/período actual'));
     } finally {
       setGestionCargada(true);
     }
@@ -616,12 +653,14 @@ export default function PaginaPreinscripcion() {
   const buscarEstudiantes = async (consulta?: string) => {
     const texto = (consulta ?? consultaBusqueda).trim();
     if (!texto) return;
+    const solicitud = ++solicitudBusquedaRef.current;
     setCargando(true);
     setError(null);
     try {
       const respuesta = await api.get('/estudiantes', {
         params: { buscar: texto, limite: 20 },
       });
+      if (solicitudBusquedaRef.current !== solicitud) return;
       const lista = respuesta.data.datos || [];
       setEstudiantes(lista);
       setBusquedaRealizada(true);
@@ -635,8 +674,8 @@ export default function PaginaPreinscripcion() {
             const estado = await api.get('/preinscripcion/estado-inscripcion', {
               params: {
                 estudianteId: estudiante.id,
-                gestion: gestionActual,
-                periodo: periodoActual,
+                gestion: gestionVigente(),
+                periodo: periodoVigente(),
               },
             });
             return [estudiante.id, estado.data] as const;
@@ -645,41 +684,111 @@ export default function PaginaPreinscripcion() {
           }
         }),
       );
+      if (solicitudBusquedaRef.current !== solicitud) return;
       setEstadoInscripcionPorEstudiante(new Map(estados));
     } catch (error) {
+      if (solicitudBusquedaRef.current !== solicitud) return;
       setError(mensajeDeError(error, 'No se pudo buscar estudiantes'));
       console.error('Error al buscar:', error);
     } finally {
-      setCargando(false);
+      if (solicitudBusquedaRef.current === solicitud) setCargando(false);
     }
+  };
+
+  // Limpia todo lo del estudiante anterior: nunca deben quedar pagos,
+  // materias o grupos de otra persona visibles/confirmables.
+  const reiniciarDatosEstudiante = () => {
+    setEstadoPagos(null);
+    setMaterias([]);
+    setMateriasSeleccionadas([]);
+    setMateriasBloqueadasData([]);
+    setMensajeCalculo(null);
+    setGrupoPorSemestre({});
+    setGrupos([]);
+    setEstadoInscripcionActual(null);
+    setGruposInscritosDelEstudiante([]);
+    setResultadoInscripcion(null);
+  };
+
+  // Motivo por el que el estudiante no puede iniciar la preinscripción
+  // (mismo criterio que valida el backend), o null si puede avanzar.
+  const motivoBloqueoAdmision = (estudiante: Estudiante): string | null => {
+    if (!hayPeriodoAbierto) {
+      return `No hay un período abierto en ${gestionVigente()}: no se puede preinscribir hasta abrir un período.`;
+    }
+    const estadoMatricula = estudiante.estadoMatricula || '';
+    if (estadoMatricula === 'pre_registro') {
+      return 'El estudiante está en revisión (pre-registro): complete y apruebe la admisión primero. Vaya a Admisión → Completar datos.';
+    }
+    if (estadoMatricula === 'rechazado') {
+      return 'El estudiante está rechazado en admisión: no puede preinscribirse. Revíselo en Admisión.';
+    }
+    if (estadoMatricula === 'retirado') {
+      return 'El estudiante está retirado: no puede preinscribirse. Revíselo en Admisión.';
+    }
+    if (estadoMatricula === 'egresado' || estudiante.estado === 'egresado') {
+      return 'El estudiante ya egresó: no puede preinscribirse a nuevas materias.';
+    }
+    if (estudiante.estado && estudiante.estado !== 'activo') {
+      return `El estudiante está inactivo (estado «${estudiante.estado}»): no puede preinscribirse.`;
+    }
+    const requiereTitulo =
+      estadoMatricula === 'verificado' ||
+      estadoMatricula === 'pago_parcial' ||
+      (estadoMatricula === 'matriculado' && estudiante.gestionAdmision === gestionVigente());
+    if (requiereTitulo && !estudiante.persona?.numeroTituloBachiller?.trim()) {
+      return 'Falta el número de título de bachiller: regístrelo en Admisión → Completar datos antes de preinscribir.';
+    }
+    return null;
   };
 
   const seleccionarEstudiante = async (estudiante: Estudiante) => {
     setMensaje(null);
+    setError(null);
+    reiniciarDatosEstudiante();
 
-    // Estado de inscripción del estudiante en la gestión/período actual.
-    // Si no está en caché (por ejemplo, al elegirlo de la lista de inscritos)
-    // se consulta antes de decidir si se puede avanzar.
-    let estado = estadoInscripcionPorEstudiante.get(estudiante.id) ?? null;
-
-    if (!estado) {
+    // Objeto armado (ej. lista de inscritos) puede venir sin estadoMatricula:
+    // se completa con el estudiante real antes de decidir.
+    let estudianteParaFlujo = estudiante;
+    if (!estudianteParaFlujo.estadoMatricula) {
       try {
-        const respuesta = await api.get('/preinscripcion/estado-inscripcion', {
-          params: {
-            estudianteId: estudiante.id,
-            gestion: gestionActual,
-            periodo: periodoActual,
-          },
-        });
-        estado = respuesta.data ?? null;
-        setEstadoInscripcionPorEstudiante((anteriores) => {
-          const nuevos = new Map(anteriores);
-          nuevos.set(estudiante.id, estado);
-          return nuevos;
-        });
+        const completo = await api.get(`/estudiantes/${estudiante.id}`);
+        estudianteParaFlujo = completo.data?.datos || completo.data;
       } catch (e) {
-        console.error('Error al consultar el estado de inscripción:', e);
+        setError(mensajeDeError(e, 'No se pudo cargar el estudiante seleccionado'));
+        return;
       }
+    }
+
+    const bloqueo = motivoBloqueoAdmision(estudianteParaFlujo);
+    if (bloqueo) {
+      setEstudianteSeleccionado(estudianteParaFlujo);
+      setPaso('search');
+      setMensaje(bloqueo);
+      return;
+    }
+
+    // Estado de inscripción siempre fresco (nada de caché de búsquedas viejas:
+    // tras inscribir, el mismo estudiante debe verse como ya inscrito).
+    let estado: EstadoInscripcion | null = null;
+    try {
+      const respuesta = await api.get('/preinscripcion/estado-inscripcion', {
+        params: {
+          estudianteId: estudianteParaFlujo.id,
+          gestion: gestionVigente(),
+          periodo: periodoVigente(),
+        },
+      });
+      estado = respuesta.data ?? null;
+      setEstadoInscripcionPorEstudiante((anteriores) => {
+        const nuevos = new Map(anteriores);
+        nuevos.set(estudianteParaFlujo.id, estado);
+        return nuevos;
+      });
+    } catch (e) {
+      console.error('Error al consultar el estado de inscripción:', e);
+      setError(mensajeDeError(e, 'No se pudo verificar la inscripción previa del estudiante'));
+      return;
     }
 
     setEstadoInscripcionActual(estado);
@@ -688,19 +797,19 @@ export default function PaginaPreinscripcion() {
     // Si ya está inscrito en el período no se avanza al proceso: se muestra
     // el detalle en el paso de Estudiante y se impide continuar.
     if (estado?.yaInscrito) {
-      setEstudianteSeleccionado(estudiante);
+      setEstudianteSeleccionado(estudianteParaFlujo);
       setPaso('search');
       setMensaje(
         `Este estudiante ya está inscrito en ${estado.totalInscripciones} ` +
           `materia${estado.totalInscripciones === 1 ? '' : 's'} del período ` +
-          `${periodoActual}/${gestionActual}. No se puede volver a inscribir.`,
+          `${periodoVigente()}/${gestionVigente()}. No se puede volver a inscribir.`,
       );
       return;
     }
 
-    setEstudianteSeleccionado(estudiante);
+    setEstudianteSeleccionado(estudianteParaFlujo);
     setPaso('payments');
-    await verificarPagos(estudiante);
+    await verificarPagos(estudianteParaFlujo);
   };
 
   // Llegada desde Pagos: ?estudianteId=... preselecciona al estudiante y
@@ -714,8 +823,20 @@ export default function PaginaPreinscripcion() {
     preseleccionRef.current = true;
     void (async () => {
       try {
+        // Gestión/período del enlace origen (Pagos/Cobranzas/Admisión): se
+        // respetan en todo el flujo en vez de abrir silenciosamente en el actual.
+        const gestionParam = parametros.get('gestion');
+        const periodoParam = parametros.get('periodo');
+        if (gestionParam) {
+          gestionPeriodoRef.current.gestion = gestionParam;
+          setGestionActual(gestionParam);
+        }
+        if (periodoParam) {
+          gestionPeriodoRef.current.periodo = periodoParam;
+          setPeriodoActual(periodoParam);
+        }
         const respuesta = await api.get(`/estudiantes/${estudianteId}`);
-        await seleccionarEstudiante(respuesta.data);
+        await seleccionarEstudiante(respuesta.data?.datos || respuesta.data);
       } catch (e) {
         setError(mensajeDeError(e, 'No se pudo cargar el estudiante del pago'));
       }
@@ -729,8 +850,8 @@ export default function PaginaPreinscripcion() {
     try {
       const respuesta = await api.post('/preinscripcion/verificar-pagos', {
         estudianteId: estudiante.id,
-        gestion: gestionActual,
-        periodo: periodoActual,
+        gestion: gestionVigente(),
+        periodo: periodoVigente(),
       });
       setEstadoPagos(respuesta.data);
 
@@ -739,6 +860,8 @@ export default function PaginaPreinscripcion() {
       // inscripción.
       await calcularMaterias(estudiante);
     } catch (error) {
+      // Sin pagos verificados no se avanza: se limpia cualquier estado viejo.
+      setEstadoPagos(null);
       setError(mensajeDeError(error, 'No se pudo verificar los pagos'));
       console.error('Error al verificar los pagos:', error);
     } finally {
@@ -750,12 +873,14 @@ export default function PaginaPreinscripcion() {
     try {
       const respuesta = await api.post('/preinscripcion/calcular-materias', {
         estudianteId: estudiante.id,
-        gestion: gestionActual,
-        periodo: periodoActual,
+        gestion: gestionVigente(),
+        periodo: periodoVigente(),
       });
 
       const datos = respuesta.data;
       setMaterias(datos.materias || []);
+      setMateriasBloqueadasData(datos.materiasBloqueadas || []);
+      setMensajeCalculo(datos.mensaje || null);
       const seleccionables = datos.materias?.filter((materia: any) => !materia.prerrequisitoBloqueado) || [];
       setMateriasSeleccionadas(seleccionables);
       setGrupoPorSemestre({});
@@ -764,8 +889,14 @@ export default function PaginaPreinscripcion() {
         new Set<number>(seleccionables.map((materia: any) => Number(materia.semestre))),
       ).sort((a, b) => a - b);
 
-      await obtenerGrupos(estudiante, semestres);
+      // Precarga exploratoria: NO crear grupos solo por calcular materias.
+      // Se crean recién al entrar al paso de Grupos (con aviso en pantalla).
+      await obtenerGrupos(estudiante, semestres, false);
     } catch (error) {
+      setMaterias([]);
+      setMateriasSeleccionadas([]);
+      setMateriasBloqueadasData([]);
+      setMensajeCalculo(null);
       setError(mensajeDeError(error, 'No se pudieron calcular las materias'));
       console.error('Error al calcular las materias:', error);
     }
@@ -774,6 +905,7 @@ export default function PaginaPreinscripcion() {
   const obtenerGrupos = async (
     estudiante: Estudiante,
     semestres: number[] = semestresSeleccionados,
+    crearSiFaltan = true,
   ) => {
     const carreraId = estudiante.carrera?.id;
     if (!carreraId) {
@@ -781,16 +913,14 @@ export default function PaginaPreinscripcion() {
       return;
     }
     try {
-      // Se envían los semestres a cursar y el plan del estudiante: si no hay
-      // grupos creados, el backend los genera automáticamente (un grupo por
-      // turno con paralelo A).
       const paramSemestres = semestres.join(',');
       const respuesta = await api.get('/preinscripcion/grupos', {
         params: {
           carreraId,
-          gestion: gestionActual,
+          gestion: gestionVigente(),
           semestres: paramSemestres || undefined,
           planEstudioId: estudiante.plan_estudio?.id || undefined,
+          crearSiFaltan: crearSiFaltan ? undefined : 'false',
         },
       });
       setGrupos(respuesta.data || []);
@@ -841,13 +971,20 @@ export default function PaginaPreinscripcion() {
     const asignaciones = construirAsignaciones();
     if (!estudianteSeleccionado || asignaciones.length === 0) return;
 
+    // Sin usuario identificado no se pueden registrar los pagos pendientes:
+    // se corta antes, no después de crear la inscripción.
+    if (estadoPagos && !estadoPagos.puedeInscribir && !usuario?.id) {
+      setError('Faltan pagos por registrar y no se identificó al usuario que los recibe. Inicie sesión nuevamente e inténtelo otra vez.');
+      return;
+    }
+
     setCargando(true);
     setError(null);
     try {
       const respuesta = await api.post('/preinscripcion/inscribir-lote', {
         estudianteId: estudianteSeleccionado.id,
-        gestion: gestionActual,
-        periodo: periodoActual,
+        gestion: gestionVigente(),
+        periodo: periodoVigente(),
         asignaciones,
         // Usuario que recibe los pagos de la matrícula.
         recibidoPor: usuario?.id,
@@ -865,13 +1002,10 @@ export default function PaginaPreinscripcion() {
   const reiniciarFlujo = () => {
     setPaso('search');
     setError(null);
+    setMensaje(null);
     setEstudianteSeleccionado(null);
-    setEstadoPagos(null);
-    setMaterias([]);
-    setMateriasSeleccionadas([]);
-    setGrupos([]);
-    setGrupoPorSemestre({});
-    setResultadoInscripcion(null);
+    reiniciarDatosEstudiante();
+    setEstadoInscripcionPorEstudiante(new Map());
     setConsultaBusqueda('');
     setBusquedaRealizada(false);
     setEstudiantes([]);
@@ -882,7 +1016,10 @@ export default function PaginaPreinscripcion() {
   const irAPaso = (id: Exclude<Paso, 'success'>) => {
     if (cargando) return;
     const destino = PASOS.findIndex((p) => p.id === id);
-    if (destino <= indiceActual) setPaso(id);
+    if (destino <= indiceActual) {
+      setError(null);
+      setPaso(id);
+    }
   };
 
   const aviso = () => {
@@ -890,7 +1027,14 @@ export default function PaginaPreinscripcion() {
     return (
       <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 dark:bg-red-900/30 p-4">
         <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-        <div className="text-sm text-red-800 dark:text-red-300">{error}</div>
+        <div className="min-w-0 flex-1 text-sm text-red-800 dark:text-red-300">{error}</div>
+        <button
+          type="button"
+          onClick={() => setError(null)}
+          className="shrink-0 text-xs font-medium text-red-700 underline dark:text-red-300"
+        >
+          Cerrar
+        </button>
       </div>
     );
   };
@@ -919,6 +1063,15 @@ export default function PaginaPreinscripcion() {
         placeholder="Buscar por nombre, CI o código de inscripción..."
         className="max-w-xl"
       />
+
+      {gestionCargada && !hayPeriodoAbierto && (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/30 p-4">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <p className="text-sm text-amber-800 dark:text-amber-300">
+            Sin período abierto en la gestión {gestionVigente()}: no se puede preinscribir hasta abrir un período.
+          </p>
+        </div>
+      )}
 
       {mensaje && (
         <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/30 p-4">
@@ -949,6 +1102,7 @@ export default function PaginaPreinscripcion() {
         <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-border">
           {estudiantes.map((estudiante) => {
             const estadoInscripcion = estadoInscripcionPorEstudiante.get(estudiante.id);
+            const bloqueoFila = motivoBloqueoAdmision(estudiante);
             return (
             <button
               key={estudiante.id}
@@ -970,6 +1124,11 @@ export default function PaginaPreinscripcion() {
                   CI {estudiante.persona?.ci} · {estudiante.codigoInscripcion}
                 </span>
                 <span className="block truncate text-sm text-muted-foreground">{estudiante.carrera?.nombre}</span>
+                {bloqueoFila && (
+                  <span className="mt-1 block truncate text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {bloqueoFila}
+                  </span>
+                )}
                 {estadoInscripcion?.yaInscrito && (
                   <span className="mt-1 block truncate text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     Ya inscrito en {estadoInscripcion.totalInscripciones} materia
@@ -983,6 +1142,7 @@ export default function PaginaPreinscripcion() {
                 {estadoInscripcion?.yaInscrito && (
                   <Insignia variante="exito">Inscrito</Insignia>
                 )}
+                {bloqueoFila && <Insignia variante="advertencia">Bloqueado</Insignia>}
                 <Insignia variante={estudiante.gestionAdmision === gestionActual ? 'exito' : 'secundario'}>
                   {estudiante.gestionAdmision === gestionActual ? 'Nuevo' : 'Antiguo'}
                 </Insignia>
@@ -1327,7 +1487,19 @@ export default function PaginaPreinscripcion() {
             />
           </div>
         ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">No se pudo obtener el estado de pagos.</p>
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <p className="text-sm text-muted-foreground">No se pudo obtener el estado de pagos.</p>
+            <div className="flex gap-2">
+              <Boton variante="contorno" tamano="pequeno" onClick={() => { setError(null); setPaso('search'); }}>
+                Volver a buscar
+              </Boton>
+              {estudianteSeleccionado && (
+                <Boton tamano="pequeno" onClick={() => void verificarPagos(estudianteSeleccionado)}>
+                  Reintentar verificación
+                </Boton>
+              )}
+            </div>
+          </div>
         )}
       </TablaPasoTarjeta>
     );
@@ -1357,10 +1529,41 @@ export default function PaginaPreinscripcion() {
             </Aviso>
           )}
 
+          {mensajeCalculo && (
+            <Aviso icono={Info} tono="info">
+              {mensajeCalculo}
+            </Aviso>
+          )}
+
+          {materiasBloqueadasData.length > 0 && (
+            <Aviso icono={AlertTriangle} tono="advertencia">
+              <strong>Materias no habilitadas:</strong>
+              <ul className="mt-1 list-disc pl-5">
+                {materiasBloqueadasData.map((materiaBloqueada) => (
+                  <li key={materiaBloqueada.materiaId}>
+                    {materiaBloqueada.materiaNombre} — {materiaBloqueada.razon}
+                  </li>
+                ))}
+              </ul>
+            </Aviso>
+          )}
+
           {disponibles.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No hay materias disponibles para inscribir en este período.
-            </p>
+            <div className="flex flex-col items-center gap-3 py-8 text-center">
+              <p className="text-sm text-muted-foreground">
+                No hay materias disponibles para inscribir en este período.
+              </p>
+              <div className="flex gap-2">
+                <Boton variante="contorno" tamano="pequeno" onClick={() => { setError(null); setPaso('payments'); }}>
+                  Volver a pagos
+                </Boton>
+                {estudianteSeleccionado && (
+                  <Boton tamano="pequeno" onClick={() => void calcularMaterias(estudianteSeleccionado)}>
+                    Recalcular materias
+                  </Boton>
+                )}
+              </div>
+            </div>
           ) : (
             semestres.map((semestre) => (
               <div key={semestre}>
@@ -1435,6 +1638,9 @@ export default function PaginaPreinscripcion() {
       descripcion="Selecciona un grupo (paralelo y turno) por cada semestre a cursar."
     >
       <div className="space-y-6">
+        <Aviso icono={Info} tono="info">
+          Si falta un grupo para un semestre seleccionado, se creará automáticamente (paralelo A por turno) al mostrar esta pantalla.
+        </Aviso>
         {semestresSeleccionados.map((semestre) => {
           const gruposDelSemestre = grupos.filter((grupo) => grupo.semestre === semestre);
           const cantidadMaterias = materiasSeleccionadas.filter((materia) => materia.semestre === semestre).length;
@@ -1473,7 +1679,8 @@ export default function PaginaPreinscripcion() {
                         grupos.find((otro) => otro.id === grupoId)?.turnoId === grupo.turnoId,
                     );
 
-                    const bloqueado = yaInscritoEnEseTurno || turnoYaElegido;
+                    const lleno = grupo.capacidad > 0 && (grupo.ocupados ?? 0) >= grupo.capacidad;
+                    const bloqueado = yaInscritoEnEseTurno || turnoYaElegido || lleno;
 
                     return (
                       <button
@@ -1485,9 +1692,11 @@ export default function PaginaPreinscripcion() {
                         }
                         title={
                           bloqueado
-                            ? yaInscritoEnEseTurno
-                              ? 'Ya estás inscrito en un grupo de este turno y semestre'
-                              : 'Ya elegiste un grupo de este turno en otro semestre'
+                            ? lleno
+                              ? 'Este grupo ya está lleno'
+                              : yaInscritoEnEseTurno
+                                ? 'Ya estás inscrito en un grupo de este turno y semestre'
+                                : 'Ya elegiste un grupo de este turno en otro semestre'
                             : undefined
                         }
                         className={cn(
@@ -1504,12 +1713,14 @@ export default function PaginaPreinscripcion() {
                           <span className="block text-sm text-muted-foreground">
                             {grupo.turno?.nombre || 'Sin turno'}
                           </span>
-                          <span className="block text-xs text-muted-foreground">Capacidad: {grupo.capacidad}</span>
+                          <span className="block text-xs text-muted-foreground">Ocupados: {grupo.ocupados ?? 0}/{grupo.capacidad}</span>
                           {bloqueado && !seleccionado && (
                             <span className="mt-1 block text-xs font-medium text-amber-600 dark:text-amber-400">
-                              {yaInscritoEnEseTurno
-                                ? 'Ya inscrito en este turno'
-                                : 'Turno ya elegido en otro semestre'}
+                              {lleno
+                                ? `Grupo lleno (${grupo.ocupados ?? 0}/${grupo.capacidad})`
+                                : yaInscritoEnEseTurno
+                                  ? 'Ya inscrito en este turno'
+                                  : 'Turno ya elegido en otro semestre'}
                             </span>
                           )}
                         </span>

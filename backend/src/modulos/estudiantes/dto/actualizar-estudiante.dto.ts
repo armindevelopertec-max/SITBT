@@ -1,5 +1,11 @@
 import { PartialType } from '@nestjs/swagger';
+import { IsEnum, IsOptional } from 'class-validator';
 import { CrearEstudianteDto } from './crear-estudiante.dto';
+import {
+  EstadoEstudiante,
+  EstadoMatriculaEstudiante,
+  OrigenEstudiante,
+} from '../../../entidades/estudiante.entidad';
 
 export class ActualizarEstudianteDto extends PartialType(CrearEstudianteDto) {
   personaId?: number;
@@ -11,8 +17,18 @@ export class ActualizarEstudianteDto extends PartialType(CrearEstudianteDto) {
   codigoInscripcion?: string;
   codigoFormulario01?: string;
   fechaAdmision?: string;
-  estado?: any;
+
+  @IsOptional()
+  @IsEnum(EstadoEstudiante)
+  estado?: EstadoEstudiante;
+
   solicitudAdmisionId?: string;
-  estadoMatricula?: any;
-  origen?: any;
+
+  @IsOptional()
+  @IsEnum(EstadoMatriculaEstudiante)
+  estadoMatricula?: EstadoMatriculaEstudiante;
+
+  @IsOptional()
+  @IsEnum(OrigenEstudiante)
+  origen?: OrigenEstudiante;
 }

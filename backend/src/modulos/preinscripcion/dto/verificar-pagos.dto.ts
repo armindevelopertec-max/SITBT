@@ -22,6 +22,8 @@ export class ResultadoVerificarPagos {
     tipo: string;
     concepto: string;
     monto: number;
+    /** Cargo parcial existente sobre el que se debe abonar el saldo. */
+    cargoId?: number;
   }[];
   pagosRealizados: {
     tipo: string;
