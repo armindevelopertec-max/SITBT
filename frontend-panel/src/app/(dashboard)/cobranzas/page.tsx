@@ -34,7 +34,7 @@ interface Cargo {
   fechaVencimiento?: string;
   estado: string;
   yaInscritoEnPeriodo?: boolean;
-  estudiante?: { codigoInscripcion: string; estadoMatricula?: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
+  estudiante?: { codigoInscripcion: string; estadoMatricula?: string; estado?: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
   abonos?: Abono[];
 }
 
@@ -708,9 +708,10 @@ export default function PaginaCobranzas() {
                           {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' && c.yaInscritoEnPeriodo && (
                             <Insignia variante="exito">Ya inscrito</Insignia>
                           )}
-                          {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' &&
+                          {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' && Number(c.montoNeto) > 0 &&
                             !c.yaInscritoEnPeriodo &&
-                            !['pre_registro', 'rechazado', 'retirado'].includes(c.estudiante?.estadoMatricula || '') && (
+                            !['pre_registro', 'rechazado', 'retirado', 'egresado'].includes(c.estudiante?.estadoMatricula || '') &&
+                            (!c.estudiante?.estado || c.estudiante.estado === 'activo') && (
                             <Boton variante="contorno" tamano="pequeno" title="Continuar proceso de preinscripción con los datos del estudiante"
                               onClick={() => router.push(`/preinscripcion?estudianteId=${c.estudianteId}&gestion=${encodeURIComponent(c.gestion)}${c.periodoCodigo ? `&periodo=${encodeURIComponent(c.periodoCodigo)}` : ''}`)}>
                               <UserPlus className="w-3.5 h-3.5 mr-1" /> Ir a preinscripción

@@ -192,7 +192,9 @@ export class ServicioPreinscripcion {
             cargoId: Number(parcialUnico.id),
           });
         } else {
-          const conceptoUnico = conceptos.find(concepto => concepto.tipo === TipoConceptoPago.UNICO);
+          const conceptoUnico = conceptos.find(
+            (concepto) => concepto.tipo === TipoConceptoPago.UNICO && Number(concepto.montoPredeterminado) > 0,
+          );
           if (conceptoUnico) {
             pagosFaltantes.push({
               tipo: TipoConceptoPago.UNICO,
@@ -233,8 +235,13 @@ export class ServicioPreinscripcion {
           conceptos.find(
             (concepto) =>
               concepto.tipo === TipoConceptoPago.SEMESTRAL &&
+              Number(concepto.montoPredeterminado) > 0 &&
               this.nombreCubrePeriodo(concepto.nombre, periodoNumero),
-          ) || conceptos.find((concepto) => concepto.tipo === TipoConceptoPago.SEMESTRAL);
+          ) ||
+          conceptos.find(
+            (concepto) =>
+              concepto.tipo === TipoConceptoPago.SEMESTRAL && Number(concepto.montoPredeterminado) > 0,
+          );
         if (conceptoSemestral) {
           pagosFaltantes.push({
             tipo: TipoConceptoPago.SEMESTRAL,
@@ -628,8 +635,9 @@ export class ServicioPreinscripcion {
       }
 
       const concepto =
-        conceptos.find((c) => c.tipo === tipo && this.nombreCubrePeriodo(c.nombre, periodo)) ||
-        conceptos.find((c) => c.tipo === tipo);
+        conceptos.find(
+          (c) => c.tipo === tipo && Number(c.montoPredeterminado) > 0 && this.nombreCubrePeriodo(c.nombre, periodo),
+        ) || conceptos.find((c) => c.tipo === tipo && Number(c.montoPredeterminado) > 0);
 
       if (!concepto) {
         throw new BadRequestException(
@@ -730,7 +738,7 @@ export class ServicioPreinscripcion {
         });
         for (const faltante of verificacionPrevia.pagosFaltantes) {
           if ((faltante as any).cargoId) continue;
-          if (!conceptosActivos.some((c) => c.tipo === faltante.tipo)) {
+          if (!conceptosActivos.some((c) => c.tipo === faltante.tipo && Number(c.montoPredeterminado) > 0)) {
             throw new BadRequestException(
               `No hay un concepto de pago activo de tipo "${faltante.tipo}" configurado para registrar el pago pendiente.`,
             );

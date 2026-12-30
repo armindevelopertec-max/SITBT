@@ -87,6 +87,21 @@ test('anular todos los pagos devuelve pago_parcial a pre_registro', async () => 
   assert.equal(estudiante.estadoMatricula, 'pre_registro');
 });
 
+test('recalcularEstadoCargo: un cargo en cero nunca se deriva como pagado', () => {
+  const cargoCero = {
+    estado: 'PENDIENTE',
+    saldo: '0.00',
+    montoPagado: '0.00',
+    montoNeto: '0.00',
+    fechaVencimiento: '2020-01-01',
+  };
+  assert.equal(servicio['recalcularEstadoCargo'](cargoCero), 'PENDIENTE');
+  assert.equal(
+    servicio['recalcularEstadoCargo']({ ...cargoCero, estado: 'ANULADO' }),
+    'ANULADO',
+  );
+});
+
 test('sin cargos relevantes (todos anulados o en cero) no toca el estado', async () => {
   const estudiante = await recalcular(base('pago_parcial'), [
     cargo('PAGO_UNICO_ADMISION', 'ANULADO'),

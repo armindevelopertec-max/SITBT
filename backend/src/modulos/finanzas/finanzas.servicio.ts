@@ -271,6 +271,8 @@ export class ServicioFinanzas {
     const saldo = aNumero(cargo.saldo);
     const pagado = aNumero(cargo.montoPagado);
     const neto = aNumero(cargo.montoNeto);
+    // Un cargo en cero (artefacto legacy) nunca se deriva como pagado: 0/0 no es un pago.
+    if (neto <= 0) return EstadoCargoEstudiante.PENDIENTE;
     if (saldo <= 0 && pagado >= neto) return EstadoCargoEstudiante.PAGADO;
     // Vencido antes que Parcial: un cargo parcial ya vencido debe verse VENCIDO.
     if (cargo.fechaVencimiento && saldo > 0) {
