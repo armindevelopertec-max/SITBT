@@ -3,7 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
-import { CargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
+import {
+  CargoEstudiante,
+  EstadoCargoEstudiante,
+  TipoCargoEstudiante,
+} from '../../entidades/cargo-estudiante.entidad';
 import { Persona } from '../../entidades/persona.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
@@ -314,9 +318,76 @@ export class ServicioEstudiantes {
         (item as any).motivoAdmision = evaluacion.motivo ?? null;
         (item as any).aptoAdmision = evaluacion.apto;
       }
+      const reconciliado = await this.reconciliarEstadoIngresoPorPagos(item);
+      if (reconciliado) {
+        item.estadoMatricula = reconciliado;
+        if (
+          reconciliado === EstadoMatriculaEstudiante.PAGO_PARCIAL ||
+          reconciliado === EstadoMatriculaEstudiante.MATRICULADO
+        ) {
+          (item as any).motivoAdmision = null;
+          (item as any).aptoAdmision = true;
+        }
+      }
     }
 
     return { datos, total, pagina, limite };
+  }
+
+  /**
+   * Repara estudiantes cuyo paquete de ingreso ya está pagado pero cuyo estado
+   * nunca avanzó (pagos registrados antes del recálculo automático en Finanzas).
+   * Solo promueve (nunca degrada) y solo desde estados del flujo de ingreso.
+   */
+  private async reconciliarEstadoIngresoPorPagos(
+    estudiante: Estudiante,
+  ): Promise<EstadoMatriculaEstudiante | null> {
+    if (
+      ![
+        EstadoMatriculaEstudiante.PRE_REGISTRO,
+        EstadoMatriculaEstudiante.VERIFICADO,
+        EstadoMatriculaEstudiante.PAGO_PARCIAL,
+      ].includes(estudiante.estadoMatricula)
+    ) {
+      return null;
+    }
+    const cargos = await this.repositorioEstudiante.manager.find(CargoEstudiante, {
+      where: { estudianteId: estudiante.id },
+    });
+    const pagadosIngreso = cargos.filter(
+      (c: any) =>
+        c.estado === EstadoCargoEstudiante.PAGADO &&
+        Number(c.montoNeto) > 0 &&
+        (c.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION ||
+          c.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL),
+    );
+    if (pagadosIngreso.length === 0) return null;
+
+    // Cuenta el pago si es de su gestión de admisión o es cargo del paquete
+    // de ingreso (claves ingreso:/semestral:), aunque la gestión del paquete
+    // difiera de la admisión por datos anteriores.
+    const cuentaComoIngreso = (c: any) =>
+      c.gestion === estudiante.gestionAdmision ||
+      (typeof c.claveGeneracion === 'string' &&
+        (c.claveGeneracion.startsWith(`ingreso:${estudiante.id}:`) ||
+          c.claveGeneracion.startsWith(`semestral:${estudiante.id}:`)));
+    const pagoUnicoPagado = pagadosIngreso.some(
+      (c: any) => c.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION && cuentaComoIngreso(c),
+    );
+    const semestralPagado = pagadosIngreso.some(
+      (c: any) => c.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL && cuentaComoIngreso(c),
+    );
+
+    let nuevoEstado: EstadoMatriculaEstudiante | null = null;
+    if (pagoUnicoPagado && semestralPagado) nuevoEstado = EstadoMatriculaEstudiante.MATRICULADO;
+    else if (pagoUnicoPagado || semestralPagado) nuevoEstado = EstadoMatriculaEstudiante.PAGO_PARCIAL;
+    if (!nuevoEstado) return null;
+
+    if (nuevoEstado !== estudiante.estadoMatricula) {
+      estudiante.estadoMatricula = nuevoEstado;
+      await this.repositorioEstudiante.save(estudiante);
+    }
+    return nuevoEstado;
   }
 
   async obtenerUno(
@@ -342,6 +413,19 @@ export class ServicioEstudiantes {
       estudiante.estadoMatricula = evaluacion.estadoMatricula;
       (estudiante as any).motivoAdmision = evaluacion.motivo ?? null;
       (estudiante as any).aptoAdmision = evaluacion.apto;
+    }
+    if (opciones.evaluarAdmision !== false) {
+      const reconciliado = await this.reconciliarEstadoIngresoPorPagos(estudiante);
+      if (reconciliado) {
+        estudiante.estadoMatricula = reconciliado;
+        if (
+          reconciliado === EstadoMatriculaEstudiante.PAGO_PARCIAL ||
+          reconciliado === EstadoMatriculaEstudiante.MATRICULADO
+        ) {
+          (estudiante as any).motivoAdmision = null;
+          (estudiante as any).aptoAdmision = true;
+        }
+      }
     }
     return estudiante;
   }
