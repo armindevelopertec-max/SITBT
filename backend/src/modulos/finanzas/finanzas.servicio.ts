@@ -671,6 +671,8 @@ export class ServicioFinanzas {
           const otro = await manager.findOne(AbonoCargo, {
             where: { claveIdempotencia: `${clave}:semestral` } as any,
           });
+          // Repara estudiantes cuyo paquete se cobró antes del recálculo automático.
+          await this.recalcularEstadoIngreso(manager, dto.estudianteId, dto.gestion.trim());
           return { cargos: [existente.cargoId, otro?.cargoId], abonos: [existente, otro], idempotente: true };
         }
       }

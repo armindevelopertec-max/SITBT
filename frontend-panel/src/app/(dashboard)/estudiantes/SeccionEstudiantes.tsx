@@ -317,13 +317,7 @@ export default function SeccionEstudiantes() {
                           variante="contorno"
                           tamano="pequeno"
                           title="Registrar pago inicial"
-                          onClick={() =>
-                            router.push(
-                              estudiante.estadoMatricula === 'pre_registro'
-                                ? `/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`
-                                : `/cobranzas?estudianteId=${estudiante.id}`,
-                            )
-                          }
+                          onClick={() => router.push(`/cobranzas?estudianteId=${estudiante.id}`)}
                         >
                           <CreditCard className="w-3.5 h-3.5 mr-1" /> Ir a cobrar
                         </Boton>

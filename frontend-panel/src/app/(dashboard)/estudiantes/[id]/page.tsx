@@ -222,13 +222,7 @@ export default function PerfilEstudiantePage() {
           {['pre_registro', 'verificado', 'pago_parcial'].includes(estudiante.estadoMatricula || '') && (
             <Boton
               variante="contorno"
-              onClick={() =>
-                router.push(
-                  estudiante.estadoMatricula === 'pre_registro'
-                    ? `/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`
-                    : `/cobranzas?estudianteId=${estudiante.id}`,
-                )
-              }
+              onClick={() => router.push(`/cobranzas?estudianteId=${estudiante.id}`)}
             >
               <CreditCard className="w-4 h-4 mr-2" /> Ir a cobrar
             </Boton>
