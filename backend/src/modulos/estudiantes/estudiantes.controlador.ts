@@ -74,6 +74,14 @@ export class ControladorEstudiantes {
     return this.servicioEstudiantes.buscarPorCodigoInscripcion(codigo);
   }
 
+  @Post(':id/evaluar-admision')
+  evaluarAdmision(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() peticion: Request & { user?: { id?: number } },
+  ) {
+    return this.servicioEstudiantes.evaluarAptitudAdmision(id, peticion.user?.id);
+  }
+
   @Get(':id')
   obtenerUno(@Param('id', ParseIntPipe) id: number) {
     return this.servicioEstudiantes.obtenerUno(id);

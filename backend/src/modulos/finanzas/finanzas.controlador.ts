@@ -19,6 +19,7 @@ import { CrearCargoEstudianteDto } from './dto/crear-cargo.dto';
 import { AnularAbonoDto, ConciliarAbonoDto, RegistrarAbonoCargoDto } from './dto/registrar-abono.dto';
 import { CambiarEstadoLiquidacionDto, CrearLiquidacionPersonalDto } from './dto/liquidacion-personal.dto';
 import { CobrarAhoraDto } from './dto/cobrar-ahora.dto';
+import { CobrarPaqueteIngresoDto } from './dto/cobrar-paquete-ingreso.dto';
 import { GuardaJwt } from '../autenticacion/guarda-jwt';
 import { GuardaRoles } from '../autenticacion/guarda-roles';
 import { EstadoCargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
@@ -150,10 +151,16 @@ export class ControladorFinanzas {
     return this.servicio.cambiarEstadoLiquidacion(id, dto, contextoReq(req));
   }
 
-  @Post('admision/paquete-ingreso')
-  @ApiOperation({ summary: 'Generar paquete de ingreso (admisión + matrícula sem.1) idempotente' })
-  generarPaqueteIngreso(@Body() body: { estudianteId: number; gestion: string }, @Req() req: any) {
-    return this.servicio.generarPaqueteIngreso(Number(body.estudianteId), String(body.gestion), contextoReq(req));
+  @Post('admision/cobrar-paquete-ingreso')
+  @ApiOperation({ summary: 'Cobro inicial de ingreso: registra pago único + matrícula semestral (idempotente)' })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  cobrarPaqueteIngreso(
+    @Body() dto: CobrarPaqueteIngresoDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() req: any,
+  ) {
+    if (!dto.claveIdempotencia && idempotencyKey) dto.claveIdempotencia = idempotencyKey;
+    return this.servicio.cobrarPaqueteIngreso(dto, contextoReq(req));
   }
 
   @Post('periodos/generar-cargos-semestrales')

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
-import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
+import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
 import { Pago, EstadoPago } from '../../entidades/pago.entidad';
 import { ConceptoPago, TipoConceptoPago, EstadoConceptoPago } from '../../entidades/concepto-pago.entidad';
 import { CargoEstudiante, EstadoCargoEstudiante, TipoCargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
@@ -84,6 +84,7 @@ export class ServicioPreinscripcion {
     if (!estudiante) {
       throw new NotFoundException('Estudiante no encontrado');
     }
+    await this.validarEstadoAdmisionParaPreinscripcion(estudiante);
 
     const gestion = await this.repositorioGestion.findOne({
       where: { anio: dto.gestion },
@@ -138,11 +139,15 @@ export class ServicioPreinscripcion {
 
     // Cargos pagados (modelo nuevo) cuentan como pagos realizados.
     for (const cargo of cargosPagados) {
-      if (cargo.tipo === TipoCargoEstudiante.MENSUALIDAD && !this.cargoCubrePeriodo(cargo, periodoNumero)) {
+      const tipoConcepto = this.tipoConceptoDeCargo(cargo);
+      if (
+        tipoConcepto === TipoConceptoPago.SEMESTRAL &&
+        !this.cargoCubrePeriodo(cargo, periodoNumero)
+      ) {
         continue;
       }
       pagosRealizados.push({
-        tipo: cargo.tipo === TipoCargoEstudiante.MATRICULA ? TipoConceptoPago.UNICO : cargo.tipo === TipoCargoEstudiante.MENSUALIDAD ? TipoConceptoPago.SEMESTRAL : cargo.tipo.toLowerCase(),
+        tipo: tipoConcepto,
         concepto: cargo.concepto,
         monto: Number(cargo.montoNeto),
         fechaPago: cargo.actualizadoEn,
@@ -152,7 +157,7 @@ export class ServicioPreinscripcion {
     if (esEstudianteNuevo) {
       const tieneUnico =
         pagos.some(pago => pago.concepto?.tipo === TipoConceptoPago.UNICO) ||
-        cargosPagados.some(cargo => cargo.tipo === TipoCargoEstudiante.MATRICULA);
+        cargosPagados.some(cargo => this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.UNICO);
       if (!tieneUnico) {
         const conceptoUnico = conceptos.find(concepto => concepto.tipo === TipoConceptoPago.UNICO);
         if (conceptoUnico) {
@@ -167,7 +172,7 @@ export class ServicioPreinscripcion {
 
     const tieneSemestral =
       pagos.some((pago) => pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL && this.pagoCubrePeriodo(pago, periodoNumero)) ||
-      cargosPagados.some((cargo) => cargo.tipo === TipoCargoEstudiante.MENSUALIDAD && this.cargoCubrePeriodo(cargo, periodoNumero));
+      cargosPagados.some((cargo) => this.tipoConceptoDeCargo(cargo) === TipoConceptoPago.SEMESTRAL && this.cargoCubrePeriodo(cargo, periodoNumero));
 
     if (!tieneSemestral) {
       const conceptoSemestral =
@@ -196,12 +201,13 @@ export class ServicioPreinscripcion {
   async calcularMaterias(dto: CalcularMateriasDto): Promise<ResultadoCalcularMaterias> {
     const estudiante = await this.repositorioEstudiante.findOne({
       where: { id: dto.estudianteId },
-      relations: ['plan_estudio', 'carrera'],
+      relations: ['persona', 'plan_estudio', 'carrera'],
     });
 
     if (!estudiante) {
       throw new NotFoundException('Estudiante no encontrado');
     }
+    await this.validarEstadoAdmisionParaPreinscripcion(estudiante);
 
     const gestion = await this.repositorioGestion.findOne({
       where: { anio: dto.gestion },
@@ -537,7 +543,7 @@ export class ServicioPreinscripcion {
       }
 
       const monto = Number(concepto.montoPredeterminado);
-      const tipoCargo = tipo === TipoConceptoPago.UNICO ? TipoCargoEstudiante.MATRICULA : TipoCargoEstudiante.MENSUALIDAD;
+      const tipoCargo = tipo === TipoConceptoPago.UNICO ? TipoCargoEstudiante.PAGO_UNICO_ADMISION : TipoCargoEstudiante.MATRICULA_SEMESTRAL;
 
       const cargo = await this.repositorioCargo.save(
         this.repositorioCargo.create({
@@ -586,6 +592,7 @@ export class ServicioPreinscripcion {
     if (!estudiante) {
       throw new NotFoundException('Estudiante no encontrado');
     }
+    await this.validarEstadoAdmisionParaPreinscripcion(estudiante);
 
     const gestion = await this.repositorioGestion.findOne({
       where: { anio: dto.gestion },
@@ -963,6 +970,55 @@ export class ServicioPreinscripcion {
     };
   }
 
+  /** La preinscripción exige admisión aprobada y título de bachiller válido (sin duplicados). */
+  private async validarEstadoAdmisionParaPreinscripcion(estudiante: Estudiante): Promise<void> {
+    const bloqueados = [
+      EstadoMatriculaEstudiante.PRE_REGISTRO,
+      EstadoMatriculaEstudiante.RECHAZADO,
+      EstadoMatriculaEstudiante.RETIRADO,
+    ];
+    if (bloqueados.includes(estudiante.estadoMatricula)) {
+      throw new BadRequestException(
+        `No se puede ingresar a Preinscripción: el estudiante está en estado "${estudiante.estadoMatricula}". Complete y apruebe la admisión primero.`,
+      );
+    }
+    // Los alumnos nuevos (verificado) solo pueden preinscribirse si completaron
+    // el título de bachiller y se confirmó que no hay otro igual en el sistema.
+    // Los matriculados legacy no se bloquean por no tener ese dato cargado.
+    if (estudiante.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO) {
+      const titulo = (estudiante.persona?.numeroTituloBachiller || '').trim();
+      if (!titulo) {
+        throw new BadRequestException(
+          'No se puede ingresar a Preinscripción: registre primero el número de título de bachiller en Completar datos.',
+        );
+      }
+      const otroTitulo = await this.repositorioEstudiante
+        .createQueryBuilder('est')
+        .innerJoin('est.persona', 'p')
+        .where('UPPER(TRIM(p.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo })
+        .andWhere('est.id <> :id', { id: estudiante.id })
+        .getOne();
+      if (otroTitulo) {
+        throw new BadRequestException(
+          'No se puede ingresar a Preinscripción: el número de título de bachiller ya está registrado en otro estudiante.',
+        );
+      }
+    }
+  }
+
+  private tipoConceptoDeCargo(cargo: CargoEstudiante): TipoConceptoPago {
+    if (cargo.tipo === TipoCargoEstudiante.MATRICULA || cargo.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION) {
+      return TipoConceptoPago.UNICO;
+    }
+    if (
+      cargo.tipo === TipoCargoEstudiante.MENSUALIDAD ||
+      cargo.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL
+    ) {
+      return TipoConceptoPago.SEMESTRAL;
+    }
+    return cargo.tipo as unknown as TipoConceptoPago;
+  }
+
   private cargoCubrePeriodo(cargo: CargoEstudiante, periodoNumero: string): boolean {
     if (cargo.periodoCodigo) return cargo.periodoCodigo.toUpperCase() === periodoNumero.toUpperCase();
     return this.nombreCubrePeriodo(cargo.concepto, periodoNumero);
@@ -1052,10 +1108,8 @@ export class ServicioPreinscripcion {
       'gestion.anio = $1',
       'periodo.numero = $2',
     ];
-    const parametros: unknown[] = [
-      gestion,
-      await this.obtenerNumeroPeriodoDeGestion(gestion),
-    ];
+    const periodoNumero = await this.obtenerNumeroPeriodoDeGestion(gestion);
+    const parametros: unknown[] = [gestion, periodoNumero];
 
     if (carreraId) {
       parametros.push(carreraId);
@@ -1119,14 +1173,16 @@ export class ServicioPreinscripcion {
       carrera: string | null;
     }>;
 
-    // Materias y grupos por estudiante de la página actual.
+    // Materias y grupos por estudiante de la página actual, SOLO del período
+    // abierto (no se suman inscripciones de semestres anteriores).
     const idsEstudiante = filas.map((fila) => fila.id);
+    const idsGrupoDelPeriodo = await this.obtenerIdsGrupoDelPeriodo(gestion, periodoNumero);
     const inscriptionsDeEstudiantes =
       idsEstudiante.length > 0
-        ? await this.repositorioInscripcion.find({
+        ? (await this.repositorioInscripcion.find({
             where: { estudianteId: In(idsEstudiante), gestion },
             relations: ['grupo'],
-          })
+          })).filter((inscripcion) => idsGrupoDelPeriodo.has(inscripcion.grupoId))
         : [];
 
     const porEstudiante = new Map<

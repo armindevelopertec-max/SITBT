@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ConflictException, BadRequestException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Estudiante, EstadoEstudiante } from '../../entidades/estudiante.entidad';
+import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
 import { Persona } from '../../entidades/persona.entidad';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
@@ -52,6 +52,99 @@ export class ServicioEstudiantes {
     private servicioAuditoria: ServicioAuditoria,
   ) {}
 
+  /**
+   * Aprobación automática de admisión: solo verifica que el estudiante no
+   * curse dos carreras a la vez y que ninguno de sus datos personales
+   * (CI, nombres, título de bachiller) esté repetido.
+   */
+  async evaluarAptitudAdmision(
+    id: number,
+    usuarioId?: number,
+  ): Promise<{ apto: boolean; motivo?: string; estadoMatricula: EstadoMatriculaEstudiante }> {
+    const estudiante = await this.repositorioEstudiante.findOne({
+      where: { id },
+      relations: ['persona'],
+    });
+    if (!estudiante) throw new NotFoundException(`Estudiante ${id} no encontrado`);
+
+    const ci = (estudiante.persona?.ci || '').trim();
+    const nombres = (estudiante.persona?.nombres || '').trim();
+    const apellido = (estudiante.persona?.apellidoPaterno || '').trim();
+    const titulo = (estudiante.persona?.numeroTituloBachiller || '').trim();
+    let motivo: string | undefined;
+
+    if (!ci || !nombres || !apellido || !titulo) {
+      motivo = 'Faltan datos de identidad o el número de título de bachiller.';
+    } else {
+      const otraPersona = await this.repositorioPersona
+        .createQueryBuilder('persona')
+        .where('UPPER(TRIM(persona.ci)) = UPPER(:ci)', { ci })
+        .andWhere('persona.id <> :personaId', { personaId: estudiante.personaId })
+        .getOne();
+      if (otraPersona) motivo = 'El número de carnet de identidad ya pertenece a otra persona.';
+    }
+
+    // El título de bachiller pertenece a la persona y es obligatorio en los
+    // datos rápidos para verificar que no esté repetido en el sistema.
+    if (!motivo) {
+      const otroTitulo = await this.repositorioPersona
+        .createQueryBuilder('persona')
+        .where('UPPER(TRIM(persona.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo })
+        .andWhere('persona.id <> :personaId', { personaId: estudiante.personaId })
+        .getOne();
+      if (otroTitulo) motivo = 'El número de título de bachiller ya está registrado.';
+    }
+
+    if (!motivo) {
+      const otraCarrera = await this.repositorioEstudiante
+        .createQueryBuilder('est')
+        .innerJoin('est.persona', 'p')
+        .where('(est.personaId = :personaId OR UPPER(TRIM(p.ci)) = UPPER(:ci))', {
+          personaId: estudiante.personaId,
+          ci,
+        })
+        .andWhere('est.id <> :id', { id })
+        .andWhere('est.estado = :estado', { estado: EstadoEstudiante.ACTIVO })
+        .getOne();
+      if (otraCarrera) {
+        motivo = 'El estudiante ya está cursando otra carrera (no puede cursar dos carreras a la vez).';
+      }
+    }
+
+    if (!motivo && estudiante.estadoMatricula === EstadoMatriculaEstudiante.PRE_REGISTRO) {
+      const antes = { estadoMatricula: estudiante.estadoMatricula };
+      estudiante.estadoMatricula = EstadoMatriculaEstudiante.VERIFICADO;
+      estudiante.fechaVerificacion = new Date();
+      await this.repositorioEstudiante.save(estudiante);
+      await this.servicioAuditoria.crear({
+        usuarioId,
+        accion: 'APROBACION_AUTOMATICA_ADMISION',
+        tabla: 'estudiantes',
+        registroId: id,
+        valorAnterior: JSON.stringify(antes),
+        valorNuevo: JSON.stringify({
+          estadoMatricula: EstadoMatriculaEstudiante.VERIFICADO,
+          motivo: 'Sin duplicados de CI, título de bachiller ni doble carrera',
+        }),
+      });
+    } else if (motivo && estudiante.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO) {
+      // Si faltan datos o aparece un duplicado, vuelve a revisión hasta completarlos.
+      const antes = { estadoMatricula: estudiante.estadoMatricula };
+      estudiante.estadoMatricula = EstadoMatriculaEstudiante.PRE_REGISTRO;
+      await this.repositorioEstudiante.save(estudiante);
+      await this.servicioAuditoria.crear({
+        usuarioId,
+        accion: 'REVISION_ADMISION_DATOS_INCOMPLETOS',
+        tabla: 'estudiantes',
+        registroId: id,
+        valorAnterior: JSON.stringify(antes),
+        valorNuevo: JSON.stringify({ estadoMatricula: EstadoMatriculaEstudiante.PRE_REGISTRO, motivo }),
+      });
+    }
+
+    return { apto: !motivo, motivo, estadoMatricula: estudiante.estadoMatricula };
+  }
+
   async crear(crearEstudianteDto: CrearEstudianteDto): Promise<EstudianteCreadoConUsuario> {
     const estudianteExistente = await this.repositorioEstudiante.findOne({
       where: { personaId: crearEstudianteDto.personaId },
@@ -65,13 +158,17 @@ export class ServicioEstudiantes {
       throw new NotFoundException('Persona no encontrada');
     }
 
-    if (crearEstudianteDto.numeroTituloBachiller) {
-      const tituloExistente = await this.repositorioEstudiante.findOne({
-        where: { numeroTituloBachiller: crearEstudianteDto.numeroTituloBachiller },
-      });
-      if (tituloExistente) {
-        throw new ConflictException('Ya existe un estudiante con este número de título de bachiller');
-      }
+    const tituloNuevo = (persona.numeroTituloBachiller || '').trim();
+    if (!tituloNuevo) {
+      throw new BadRequestException('El número de título de bachiller es obligatorio para registrar un estudiante.');
+    }
+    const tituloExistente = await this.repositorioPersona
+      .createQueryBuilder('persona')
+      .where('UPPER(TRIM(persona.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo: tituloNuevo })
+      .andWhere('persona.id <> :personaId', { personaId: persona.id })
+      .getOne();
+    if (tituloExistente) {
+      throw new ConflictException('Ya existe un estudiante con este número de título de bachiller');
     }
 
     if (crearEstudianteDto.numeroFolder) {
@@ -100,8 +197,12 @@ export class ServicioEstudiantes {
 
     // Las escrituras van en una transacción: si falla la creación del usuario
     // (nombre duplicado, error de BD...) no queda un estudiante huérfano.
-    return this.fuenteDatos.transaction(async (gestor) => {
-      const datosEstudiante = { ...crearEstudianteDto, codigoInscripcion };
+    const creado = await this.fuenteDatos.transaction(async (gestor) => {
+      const datosEstudiante = {
+        ...crearEstudianteDto,
+        codigoInscripcion,
+        estadoMatricula: EstadoMatriculaEstudiante.PRE_REGISTRO, // nuevo ingreso: entra en revisión
+      };
       const estudiante = gestor.create(Estudiante, datosEstudiante);
       const estudianteGuardado = await gestor.save(estudiante);
 
@@ -148,6 +249,9 @@ export class ServicioEstudiantes {
         },
       };
     });
+
+    await this.evaluarAptitudAdmision(creado.estudiante.id);
+    return { ...creado, estudiante: await this.obtenerUno(creado.estudiante.id) };
   }
 
   async obtenerTodos(
@@ -194,6 +298,19 @@ export class ServicioEstudiantes {
       .take(limite)
       .getManyAndCount();
 
+    // Aprobación / revalidación automática: exige CI, nombres, título de
+    // bachiller y sin duplicados ni doble carrera. Si faltan datos, un
+    // verificado vuelve a pre_registro hasta completarlos.
+    for (const item of datos) {
+      if (
+        item.estadoMatricula === EstadoMatriculaEstudiante.PRE_REGISTRO ||
+        item.estadoMatricula === EstadoMatriculaEstudiante.VERIFICADO
+      ) {
+        const evaluacion = await this.evaluarAptitudAdmision(item.id);
+        item.estadoMatricula = evaluacion.estadoMatricula;
+      }
+    }
+
     return { datos, total, pagina, limite };
   }
 
@@ -229,21 +346,14 @@ export class ServicioEstudiantes {
       planEstudioId: estudiante.planEstudioId,
       numeroFolder: estudiante.numeroFolder,
       codigoFormulario01: estudiante.codigoFormulario01,
-      numeroTituloBachiller: estudiante.numeroTituloBachiller,
-      fechaTituloBachiller: estudiante.fechaTituloBachiller,
+      numeroTituloBachiller: estudiante.persona?.numeroTituloBachiller,
+      fechaTituloBachiller: estudiante.persona?.fechaTituloBachiller,
       estadoMatricula: estudiante.estadoMatricula,
       origen: estudiante.origen,
       personaId: estudiante.personaId,
     };
 
-    if (actualizarEstudianteDto.numeroTituloBachiller) {
-      const tituloExistente = await this.repositorioEstudiante.findOne({
-        where: { numeroTituloBachiller: actualizarEstudianteDto.numeroTituloBachiller },
-      });
-      if (tituloExistente && tituloExistente.id !== id) {
-        throw new ConflictException('Ya existe otro estudiante con este número de título de bachiller');
-      }
-    }
+    // El título de bachiller pertenece a la persona: su unicidad se valida al actualizar la persona.
 
     if (actualizarEstudianteDto.numeroFolder) {
       const folderExistente = await this.repositorioEstudiante.findOne({
@@ -266,7 +376,8 @@ export class ServicioEstudiantes {
       valorNuevo: JSON.stringify(actualizarEstudianteDto),
     });
 
-    return guardado;
+    await this.evaluarAptitudAdmision(id, usuarioId);
+    return this.obtenerUno(id);
   }
 
   async eliminar(id: number, usuarioId?: number): Promise<void> {

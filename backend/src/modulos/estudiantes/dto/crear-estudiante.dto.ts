@@ -14,17 +14,6 @@ export class CrearEstudianteDto {
   @IsInt()
   personaId: number;
 
-  @ApiPropertyOptional()
-  @IsString()
-  @IsOptional()
-  @MaxLength(50)
-  numeroTituloBachiller?: string;
-
-  @ApiPropertyOptional({ example: '2020-06-15' })
-  @IsDateString()
-  @IsOptional()
-  fechaTituloBachiller?: string;
-
   @ApiProperty({ example: '2024' })
   @IsString()
   @MaxLength(10)

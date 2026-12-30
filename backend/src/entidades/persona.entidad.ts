@@ -101,6 +101,12 @@ export class Persona {
   @Column({ type: 'varchar', length: 200, nullable: true, name: 'direccion' })
   direccion: string;
 
+  @Column({ type: 'varchar', length: 50, nullable: true, name: 'numero_titulo_bachiller' })
+  numeroTituloBachiller: string;
+
+  @Column({ type: 'date', nullable: true, name: 'fecha_titulo_bachiller' })
+  fechaTituloBachiller: Date;
+
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'foto_url' })
   fotoUrl: string;
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
 import { Boton } from '@/componentes/iu/boton';
@@ -13,7 +13,7 @@ import { BuscadorFiltro, CampoFiltro } from '@/componentes/iu/barra-filtros';
 import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
 import { formatearFecha, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
-import { Ban, Eye, Loader2, Plus, Wallet, X } from 'lucide-react';
+import { Ban, ClipboardList, Eye, Loader2, Plus, UserPlus, Wallet, X } from 'lucide-react';
 
 type Tab = 'cargos' | 'morosidad' | 'liquidaciones';
 
@@ -31,7 +31,8 @@ interface Cargo {
   saldo: string;
   fechaVencimiento?: string;
   estado: string;
-  estudiante?: { codigoInscripcion: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
+  yaInscritoEnPeriodo?: boolean;
+  estudiante?: { codigoInscripcion: string; estadoMatricula?: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
   abonos?: Abono[];
 }
 
@@ -72,7 +73,7 @@ const etiquetasEstadoCargo: Record<string, string> = { PENDIENTE: 'Pendiente', P
 const varianteCargo: Record<string, 'advertencia' | 'exito' | 'error' | 'secundario' | 'contorno'> = {
   PENDIENTE: 'advertencia', PARCIAL: 'contorno', PAGADO: 'exito', VENCIDO: 'error', ANULADO: 'secundario',
 };
-const etiquetasTipoCargo: Record<string, string> = { MATRICULA: 'Matrícula', MENSUALIDAD: 'Mensualidad', CERTIFICADO: 'Certificado', RECARGO: 'Recargo', BECA_DESCUENTO: 'Beca/Descuento' };
+const etiquetasTipoCargo: Record<string, string> = { MATRICULA: 'Matrícula', MATRICULA_SEMESTRAL: 'Matrícula semestral', PAGO_UNICO_ADMISION: 'Pago único de admisión', MENSUALIDAD: 'Mensualidad', CERTIFICADO: 'Certificado', RECARGO: 'Recargo', BECA_DESCUENTO: 'Beca/Descuento' };
 function fechaLocalHoy() {
   const d = new Date();
   const y = d.getFullYear();
@@ -81,6 +82,11 @@ function fechaLocalHoy() {
   return `${y}-${m}-${day}`;
 }
 
+const conceptoPorTipo = (tipo: string, periodo?: string, gestion?: string) => {
+  if (tipo === 'MATRICULA_SEMESTRAL') return `Matrícula semestral ${periodo && gestion ? `${periodo}/${gestion}` : ''}`.trim();
+  if (tipo === 'PAGO_UNICO_ADMISION') return 'Pago único de admisión';
+  return etiquetasTipoCargo[tipo] || tipo;
+};
 const etiquetasMetodo: Record<string, string> = { QR: 'QR', TRANSFERENCIA: 'Transferencia', DEPOSITO_BANCARIO: 'Depósito bancario', EFECTIVO: 'Efectivo' };
 const etiquetasEstadoAbono: Record<string, string> = { REGISTRADO: 'Registrado', CONCILIADO: 'Conciliado', ANULADO: 'Anulado' };
 
@@ -98,16 +104,18 @@ export default function PaginaCobranzas() {
   // modal crear cargo
   const [modalCargo, setModalCargo] = useState(false);
   const [modalCobro, setModalCobro] = useState(false);
-  const [formCobro, setFormCobro] = useState({ gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
+  const [formCobro, setFormCobro] = useState({ gestion: '', periodo: 'I', concepto: '', tipo: 'MATRICULA_SEMESTRAL', monto: '', montoPagoUnico: '', montoMatriculaSemestral: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
+  const [modoPaqueteIngreso, setModoPaqueteIngreso] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [errorModal, setErrorModal] = useState<string | null>(null);
   const [busquedaEstudiante, setBusquedaEstudiante] = useState('');
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([]);
   const [buscandoEstudiante, setBuscandoEstudiante] = useState(false);
   const [estudianteSel, setEstudianteSel] = useState<Estudiante | null>(null);
+  const [cargosEstudianteSel, setCargosEstudianteSel] = useState<Cargo[]>([]);
   const solicitudRef = useRef(0);
   const [formCargo, setFormCargo] = useState({
-    gestion: '', periodo: 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '',
+    gestion: '', periodo: 'I', concepto: '', tipo: 'MATRICULA_SEMESTRAL', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '',
   });
 
   // detalle / abono
@@ -126,6 +134,7 @@ export default function PaginaCobranzas() {
   const [formLiq, setFormLiq] = useState({ personalId: '', gestion: new Date().getFullYear().toString(), periodo: '', tipoContratacion: 'SERVICIO', descripcion: '', montoBruto: '', descuentos: '0', referenciaBancaria: '', tipoDocumento: 'NINGUNO', referenciaDocumento: '' });
   const [personalLista, setPersonalLista] = useState<any[]>([]);
 
+  const router = useRouter();
   const searchParams = useSearchParams();
   const preseleccionAplicada = useRef(false);
   useEffect(() => { cargarGestiones(); }, []);
@@ -133,7 +142,7 @@ export default function PaginaCobranzas() {
 
   useEffect(() => {
     const estudianteId = searchParams.get('estudianteId');
-    if (!estudianteId || preseleccionAplicada.current) return;
+    if (!estudianteId || preseleccionAplicada.current || gestiones.length === 0) return;
     preseleccionAplicada.current = true;
     (async () => {
       try {
@@ -142,13 +151,22 @@ export default function PaginaCobranzas() {
         if (est) {
           setEstudianteSel(est);
           setBusquedaEstudiante(`${est.persona?.nombres || ''} ${est.persona?.apellidoPaterno || ''}`.trim());
-          const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
-          const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
-          setFormCobro((f: any) => ({
-            ...f,
-            gestion: actual?.anio || f.gestion || new Date().getFullYear().toString(),
-            periodo: periodoAbierto?.numero || f.periodo || 'I',
-          }));
+          const gestionParam = searchParams.get('gestion');
+          const periodoParam = searchParams.get('periodo');
+          const gestionSel = gestiones.find((g:any)=>g.anio === gestionParam)
+            || gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
+          const periodoSel = (gestionSel?.periodos || []).find((p:any)=>p.numero === periodoParam)
+            || (gestionSel?.periodos || []).find((p:any)=>p.estado==='abierto');
+          const gestionCobro = gestionSel?.anio || formCobro.gestion || new Date().getFullYear().toString();
+          const periodoCobro = periodoSel?.numero || formCobro.periodo || 'I';
+          setFormCobro((f: any) => ({ ...f, gestion: gestionCobro, periodo: periodoCobro }));
+          try {
+            const rc = await api.get('/finanzas/cargos', { params: { estudianteId: est.id, limite: 100 } });
+            setCargosEstudianteSel(rc.data.datos || rc.data || []);
+          } catch { setCargosEstudianteSel([]); }
+          setModoPaqueteIngreso(
+            searchParams.get('paquete') === 'ingreso' || est.estadoMatricula === 'pre_registro',
+          );
           setErrorModal(null);
           setModalCobro(true);
         }
@@ -216,20 +234,20 @@ export default function PaginaCobranzas() {
     setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
     const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
     const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
-    setFormCargo({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MENSUALIDAD', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '' });
+    setFormCargo({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MATRICULA_SEMESTRAL', montoOriginal: '', descuento: '0', fechaVencimiento: '', descripcion: '' });
     setErrorModal(null); setModalCargo(true);
   };
 
   const crearCargo = async () => {
     if (!estudianteSel) return setErrorModal('Selecciona un estudiante.');
-    if (!formCargo.concepto.trim() || !formCargo.montoOriginal) return setErrorModal('Completa concepto y monto.');
+    if (!formCargo.montoOriginal) return setErrorModal('Completa el monto.');
     setGuardando(true); setErrorModal(null);
     try {
       await api.post('/finanzas/cargos', {
         estudianteId: estudianteSel.id,
         gestion: formCargo.gestion,
         periodo: formCargo.periodo || undefined,
-        concepto: formCargo.concepto,
+        concepto: conceptoPorTipo(formCargo.tipo, formCargo.periodo, formCargo.gestion),
         tipo: formCargo.tipo,
         montoOriginal: Number(formCargo.montoOriginal),
         descuento: Number(formCargo.descuento || 0),
@@ -266,7 +284,7 @@ export default function PaginaCobranzas() {
         metodoPago: formAbono.metodoPago,
         referenciaPago: formAbono.referenciaPago || undefined,
         comprobanteUrl: formAbono.comprobanteUrl || undefined,
-        fechaPago: formAbono.fechaPago ? new Date(formAbono.fechaPago).toISOString() : undefined,
+        fechaPago: new Date(`${fechaLocalHoy()}T12:00:00`).toISOString(),
         claveIdempotencia: clave,
       });
       const r = await api.get(`/finanzas/cargos/${cargoDetalle.id}`);
@@ -321,20 +339,50 @@ export default function PaginaCobranzas() {
     setEstudianteSel(null); setBusquedaEstudiante(''); setEstudiantes([]);
     const actual = gestiones.find((g:any)=>g.esActual) || gestiones.find((g:any)=>g.estado==='abierta') || gestiones[0];
     const periodoAbierto = (actual?.periodos || []).find((p:any)=>p.estado==='abierto');
-    setFormCobro({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MENSUALIDAD', monto: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
+    setFormCobro({ gestion: filtroGestion || actual?.anio || new Date().getFullYear().toString(), periodo: periodoAbierto?.numero || 'I', concepto: '', tipo: 'MATRICULA_SEMESTRAL', monto: '', montoPagoUnico: '', montoMatriculaSemestral: '', descuento: '0', metodoPago: 'EFECTIVO', referenciaPago: '', reciboInterno: '', nroFacturaExterna: '', fechaEmisionFactura: '', fechaPago: fechaLocalHoy() });
+    setModoPaqueteIngreso(false);
     setErrorModal(null); setModalCobro(true);
   };
 
   const cobrarAhora = async () => {
     if (!estudianteSel) return setErrorModal('Selecciona un estudiante.');
-    if (!formCobro.concepto.trim() || !formCobro.monto) return setErrorModal('Completa concepto y monto.');
+    if (modoPaqueteIngreso) {
+      if (!formCobro.montoPagoUnico || !formCobro.montoMatriculaSemestral) {
+        return setErrorModal('Completa ambos montos: pago único de admisión y matrícula semestral.');
+      }
+      setGuardando(true); setErrorModal(null);
+      try {
+        await api.post('/finanzas/admision/cobrar-paquete-ingreso', {
+          estudianteId: estudianteSel.id,
+          gestion: formCobro.gestion,
+          periodo: formCobro.periodo,
+          montoPagoUnico: Number(formCobro.montoPagoUnico),
+          montoMatriculaSemestral: Number(formCobro.montoMatriculaSemestral),
+          metodoPago: formCobro.metodoPago,
+          referenciaPago: formCobro.referenciaPago || undefined,
+          reciboInterno: (formCobro as any).reciboInterno || undefined,
+          nroFacturaExterna: (formCobro as any).nroFacturaExterna || undefined,
+          fechaEmisionFactura: (formCobro as any).fechaEmisionFactura || undefined,
+          fechaPago: new Date(`${fechaLocalHoy()}T12:00:00`).toISOString(),
+          claveIdempotencia: `ingreso-${estudianteSel.id}-${formCobro.gestion}-${formCobro.periodo}`,
+        });
+        setModalCobro(false);
+        cargarCargos();
+      } catch (e) { setErrorModal(mensajeDeError(e, 'No se pudo registrar el paquete de ingreso')); }
+      finally { setGuardando(false); }
+      return;
+    }
+    if (formCobro.tipo === 'MATRICULA_SEMESTRAL' && yaMatriculadoEnPeriodoCobro) {
+      return setErrorModal(`El estudiante ya está matriculado o pagó la matrícula semestral ${formCobro.periodo}/${formCobro.gestion}. No se puede cobrar dos veces; elija otro concepto si corresponde.`);
+    }
+    if (!formCobro.monto) return setErrorModal('Completa el monto.');
     setGuardando(true); setErrorModal(null);
     try {
       await api.post('/finanzas/cobrar-ahora', {
         estudianteId: estudianteSel.id,
         gestion: formCobro.gestion,
         periodo: formCobro.periodo || undefined,
-        concepto: formCobro.concepto,
+        concepto: conceptoPorTipo(formCobro.tipo, formCobro.periodo, formCobro.gestion),
         tipo: formCobro.tipo,
         monto: Number(formCobro.monto),
         descuento: Number(formCobro.descuento || 0),
@@ -343,7 +391,7 @@ export default function PaginaCobranzas() {
         reciboInterno: (formCobro as any).reciboInterno || undefined,
         nroFacturaExterna: (formCobro as any).nroFacturaExterna || undefined,
         fechaEmisionFactura: (formCobro as any).fechaEmisionFactura || undefined,
-        fechaPago: formCobro.fechaPago ? new Date(formCobro.fechaPago).toISOString() : undefined,
+        fechaPago: new Date(`${fechaLocalHoy()}T12:00:00`).toISOString(),
         claveIdempotencia: `cobro-${estudianteSel.id}-${Date.now()}`,
       });
       setModalCobro(false);
@@ -401,6 +449,12 @@ export default function PaginaCobranzas() {
     const p = e?.persona;
     return p ? `${p.nombres} ${p.apellidoPaterno}` : '—';
   };
+
+  const yaMatriculadoEnPeriodoCobro = cargosEstudianteSel.some((c: Cargo) =>
+    c.gestion === formCobro.gestion &&
+    c.periodoCodigo === formCobro.periodo &&
+    (Boolean(c.yaInscritoEnPeriodo) || (c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO')),
+  );
 
   return (
     <div className="space-y-6">
@@ -471,7 +525,26 @@ export default function PaginaCobranzas() {
                       <CeldaTabla className="text-right font-semibold">{formatearMoneda(Number(c.saldo))}</CeldaTabla>
                       <CeldaTabla><Insignia variante={varianteCargo[c.estado] || 'contorno'}>{etiquetasEstadoCargo[c.estado] || c.estado}</Insignia></CeldaTabla>
                       <CeldaTabla className="text-right">
-                        <Boton variante="fantasma" tamano="icono" title="Ver / abonar" onClick={() => abrirDetalle(c)}><Eye className="h-4 w-4" /></Boton>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {c.tipo === 'PAGO_UNICO_ADMISION' && c.estudiante?.estadoMatricula === 'pre_registro' && (
+                            <Boton variante="contorno" tamano="pequeno" title="Ir a Admisión para completar los datos del estudiante"
+                              onClick={() => router.push(`/admision-gestion?estudianteId=${c.estudianteId}`)}>
+                              <ClipboardList className="w-3.5 h-3.5 mr-1" /> Completar en Admisión
+                            </Boton>
+                          )}
+                          {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' && c.yaInscritoEnPeriodo && (
+                            <Insignia variante="exito">Ya inscrito</Insignia>
+                          )}
+                          {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' &&
+                            !c.yaInscritoEnPeriodo &&
+                            !['pre_registro', 'rechazado', 'retirado'].includes(c.estudiante?.estadoMatricula || '') && (
+                            <Boton variante="contorno" tamano="pequeno" title="Continuar proceso de preinscripción con los datos del estudiante"
+                              onClick={() => router.push(`/preinscripcion?estudianteId=${c.estudianteId}`)}>
+                              <UserPlus className="w-3.5 h-3.5 mr-1" /> Ir a preinscripción
+                            </Boton>
+                          )}
+                          <Boton variante="fantasma" tamano="icono" title="Ver / abonar" onClick={() => abrirDetalle(c)}><Eye className="h-4 w-4" /></Boton>
+                        </div>
                       </CeldaTabla>
                     </FilaTabla>
                   ))}
@@ -590,10 +663,7 @@ export default function PaginaCobranzas() {
               </div>
             )}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Selector etiqueta="Tipo *" value={formCargo.tipo} onChange={(e) => setFormCargo({ ...formCargo, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
-            <Entrada etiqueta="Concepto *" value={formCargo.concepto} onChange={(e) => setFormCargo({ ...formCargo, concepto: e.target.value })} placeholder="Ej. Mensualidad marzo" />
-          </div>
+          <Selector etiqueta="Tipo *" value={formCargo.tipo} onChange={(e) => setFormCargo({ ...formCargo, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
           <div className="grid gap-4 sm:grid-cols-3">
             <Entrada etiqueta="Monto original (Bs.) *" type="number" value={formCargo.montoOriginal} onChange={(e) => setFormCargo({ ...formCargo, montoOriginal: e.target.value })} />
             <Entrada etiqueta="Descuento (Bs.)" type="number" value={formCargo.descuento} onChange={(e) => setFormCargo({ ...formCargo, descuento: e.target.value })} />
@@ -613,7 +683,10 @@ export default function PaginaCobranzas() {
       </Modal>
 
       {/* Modal cobrar ahora (1 paso) */}
-      <Modal abierto={modalCobro} alCerrar={() => setModalCobro(false)} titulo="Cobrar ahora (1 paso)" descripcion="Registra la deuda y el pago al mismo tiempo. Ideal para cobro al contado." tamano="grande">
+      <Modal abierto={modalCobro} alCerrar={() => setModalCobro(false)}
+        titulo={modoPaqueteIngreso ? 'Cobro de ingreso (semestral + pago único)' : 'Cobrar ahora (1 paso)'}
+        descripcion={modoPaqueteIngreso ? 'Registra ambos cargos y sus pagos: Pago único de admisión + Matrícula semestral. Luego complete/apruebe en Admisión.' : 'Registra la deuda y el pago semestral al mismo tiempo. Ideal para cobro al contado.'}
+        tamano="grande">
         <div className="space-y-4">
           <div>
             <label className="mb-1 block text-sm font-medium">Estudiante *</label>
@@ -641,15 +714,67 @@ export default function PaginaCobranzas() {
               </div>
             )}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Selector etiqueta="Tipo *" value={formCobro.tipo} onChange={(e) => setFormCobro({ ...formCobro, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
-            <Entrada etiqueta="Concepto *" value={formCobro.concepto} onChange={(e) => setFormCobro({ ...formCobro, concepto: e.target.value })} placeholder="Ej. Mensualidad marzo" />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Entrada etiqueta="Monto (Bs.) *" type="number" value={formCobro.monto} onChange={(e) => setFormCobro({ ...formCobro, monto: e.target.value })} />
-            <Entrada etiqueta="Descuento (Bs.)" type="number" value={formCobro.descuento} onChange={(e) => setFormCobro({ ...formCobro, descuento: e.target.value })} />
-            <Entrada etiqueta="Fecha de pago *" type="date" value={formCobro.fechaPago} onChange={(e) => setFormCobro({ ...formCobro, fechaPago: e.target.value })} />
-          </div>
+          {estudianteSel && (() => {
+            const estado = String((estudianteSel as any).estadoMatricula || '');
+            const bloqueado = ['rechazado', 'retirado'].includes(estado);
+            const pendientes = cargosEstudianteSel.filter((c: Cargo) => c.estado !== 'PAGADO' && c.estado !== 'ANULADO');
+            return (
+              <div className="space-y-2">
+                {bloqueado && estado !== 'pre_registro' && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    <p className="font-medium">Situación del alumno: {estado.toUpperCase()}</p>
+                    <p>No se permite registrar cobros en este estado.</p>
+                    <a className="mt-1 inline-block underline font-medium" href={`/admision-gestion?estudianteId=${estudianteSel.id}`}>Ir a Admisión →</a>
+                  </div>
+                )}
+                {pendientes.length > 0 && (
+                  <div className="rounded-xl border border-border p-3 text-sm">
+                    <p className="font-medium mb-1">Cargos pendientes de este estudiante</p>
+                    <ul className="space-y-1">
+                      {pendientes.slice(0, 5).map((c: Cargo) => (
+                        <li key={c.id} className="flex justify-between gap-2 text-muted-foreground">
+                          <span>{c.concepto} ({c.gestion}{c.periodoCodigo ? ' - ' + c.periodoCodigo : ''})</span>
+                          <span className="font-medium text-foreground">Bs. {Number(c.saldo).toFixed(2)} · {c.estado}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {!bloqueado && pendientes.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Sin cargos pendientes registrados hasta la fecha; puede registrar un cobro directo.</p>
+                )}
+                {yaMatriculadoEnPeriodoCobro && (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+                    <p className="font-medium">Ya matriculado en {formCobro.periodo}/{formCobro.gestion}</p>
+                    <p>La matrícula semestral de este periodo ya está pagada / inscrita; no debe cobrarse nuevamente.</p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {modoPaqueteIngreso ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Entrada etiqueta="Pago único de admisión (Bs.) *" type="number" value={(formCobro as any).montoPagoUnico} onChange={(e) => setFormCobro({ ...formCobro, montoPagoUnico: e.target.value } as any)} />
+                <Entrada etiqueta="Matrícula semestral (Bs.) *" type="number" value={(formCobro as any).montoMatriculaSemestral} onChange={(e) => setFormCobro({ ...formCobro, montoMatriculaSemestral: e.target.value } as any)} />
+              </div>
+              <p className="text-sm font-medium">Total a registrar: Bs. {(
+                Number((formCobro as any).montoPagoUnico || 0) + Number((formCobro as any).montoMatriculaSemestral || 0)
+              ).toFixed(2)}</p>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Entrada etiqueta="Fecha de pago *" type="date" value={fechaLocalHoy()} disabled />
+              </div>
+            </>
+          ) : (
+            <>
+              <Selector etiqueta="Tipo *" value={formCobro.tipo} onChange={(e) => setFormCobro({ ...formCobro, tipo: e.target.value })} opciones={Object.entries(etiquetasTipoCargo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Entrada etiqueta="Monto (Bs.) *" type="number" value={formCobro.monto} onChange={(e) => setFormCobro({ ...formCobro, monto: e.target.value })} />
+                <Entrada etiqueta="Descuento (Bs.)" type="number" value={formCobro.descuento} onChange={(e) => setFormCobro({ ...formCobro, descuento: e.target.value })} />
+                <Entrada etiqueta="Fecha de pago *" type="date" value={fechaLocalHoy()} disabled />
+              </div>
+            </>
+          )}
           <div className="grid gap-4 sm:grid-cols-3">
             <Selector etiqueta="Método *" value={formCobro.metodoPago} onChange={(e) => setFormCobro({ ...formCobro, metodoPago: e.target.value })} opciones={Object.entries(etiquetasMetodo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
             <Entrada etiqueta="Gestión *" value={formCobro.gestion} disabled />
@@ -663,7 +788,7 @@ export default function PaginaCobranzas() {
           {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}
           <div className="flex justify-end gap-3 border-t border-border pt-4">
             <Boton variante="contorno" onClick={() => setModalCobro(false)} disabled={guardando}>Cancelar</Boton>
-            <Boton onClick={cobrarAhora} cargando={guardando}>Registrar cobro</Boton>
+            <Boton onClick={cobrarAhora} cargando={guardando}>{modoPaqueteIngreso ? 'Registrar ambos pagos' : 'Registrar cobro'}</Boton>
           </div>
         </div>
       </Modal>
@@ -706,7 +831,7 @@ export default function PaginaCobranzas() {
                   <Entrada etiqueta="Monto (Bs.) *" type="number" value={formAbono.monto} onChange={(e) => setFormAbono({ ...formAbono, monto: e.target.value })} />
                   <Selector etiqueta="Método *" value={formAbono.metodoPago} onChange={(e) => setFormAbono({ ...formAbono, metodoPago: e.target.value })} opciones={Object.entries(etiquetasMetodo).map(([v, l]) => ({ value: v, etiqueta: l }))} />
                   <Entrada etiqueta="Referencia" value={formAbono.referenciaPago} onChange={(e) => setFormAbono({ ...formAbono, referenciaPago: e.target.value })} />
-                  <Entrada etiqueta="Fecha de pago" type="date" value={formAbono.fechaPago} onChange={(e) => setFormAbono({ ...formAbono, fechaPago: e.target.value })} />
+                  <Entrada etiqueta="Fecha de pago" type="date" value={fechaLocalHoy()} disabled />
                 </div>
                 <Entrada etiqueta="URL comprobante (opcional)" value={formAbono.comprobanteUrl} onChange={(e) => setFormAbono({ ...formAbono, comprobanteUrl: e.target.value })} placeholder="https://..." />
                 {errorModal && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorModal}</div>}

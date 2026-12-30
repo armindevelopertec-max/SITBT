@@ -22,8 +22,23 @@ export class ServicioPersonas {
       throw new ConflictException('Ya existe una persona con este CI');
     }
 
+    await this.validarTituloBachillerUnico(crearPersonaDto.numeroTituloBachiller);
+
     const persona = this.repositorioPersona.create(crearPersonaDto);
     return this.repositorioPersona.save(persona);
+  }
+
+  private async validarTituloBachillerUnico(titulo: string | undefined, personaId?: number): Promise<void> {
+    const valor = (titulo || '').trim();
+    if (!valor) return;
+    const consulta = this.repositorioPersona
+      .createQueryBuilder('persona')
+      .where('UPPER(TRIM(persona.numero_titulo_bachiller)) = UPPER(:titulo)', { titulo: valor });
+    if (personaId) consulta.andWhere('persona.id <> :personaId', { personaId });
+    const existente = await consulta.getOne();
+    if (existente) {
+      throw new ConflictException('Ya existe una persona con este número de título de bachiller');
+    }
   }
 
   async obtenerTodos(
@@ -64,6 +79,7 @@ export class ServicioPersonas {
 
   async actualizar(id: number, actualizarPersonaDto: ActualizarPersonaDto): Promise<Persona> {
     const persona = await this.obtenerUno(id);
+    await this.validarTituloBachillerUnico(actualizarPersonaDto.numeroTituloBachiller, id);
     Object.assign(persona, actualizarPersonaDto);
     return this.repositorioPersona.save(persona);
   }

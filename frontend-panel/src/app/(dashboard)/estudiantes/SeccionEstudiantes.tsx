@@ -10,7 +10,7 @@ import { Entrada } from '@/componentes/iu/entrada';
 import { Tabla, CuerpoTabla, CeldaTabla, CeldaEncabezado, EncabezadoTabla, FilaTabla } from '@/componentes/iu/tabla';
 import { Insignia } from '@/componentes/iu/insignia';
 import { Modal, ModalConfirmacion } from '@/componentes/iu/modal';
-import { Plus, Search, Edit2, Trash2, Loader2, User, Eye, Key, Filter } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Loader2, User, Eye, Key, Filter, CreditCard } from 'lucide-react';
 import { api } from '@/libreria/api';
 import { Estudiante } from '@/tipos';
 import { Selector } from '@/componentes/iu/selector';
@@ -19,7 +19,9 @@ import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
 const etiquetasEstado: Record<string, { etiqueta: string; color: string }> = {
   pre_registro: { etiqueta: 'Pre-registro', color: 'bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-200' },
   verificado: { etiqueta: 'Verificado', color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300' },
-  matriculado: { etiqueta: 'Matriculado', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
+  rechazado: { etiqueta: 'Rechazado', color: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300' },
+  pago_parcial: { etiqueta: 'Pago parcial', color: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300' },
+  matriculado: { etiqueta: 'Inscrito', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
   egresado: { etiqueta: 'Egresado', color: 'bg-muted text-foreground' },
   retirado: { etiqueta: 'Retirado', color: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300' },
 };
@@ -77,16 +79,36 @@ export default function SeccionEstudiantes() {
     }
   };
 
-  const estudiantesFiltrados = estudiantes.filter((estudiante) => {
-    const persona = estudiante.persona;
-    if (!persona) return false;
-    const nombreCompleto = `${persona.nombres} ${persona.apellidoPaterno} ${persona.apellidoMaterno}`.toLowerCase();
-    const ci = persona.ci.toLowerCase();
-    const busqueda = terminoBusqueda.toLowerCase();
-    const coincideBusqueda = nombreCompleto.includes(busqueda) || ci.includes(busqueda);
-    const coincideEstado = !filtroEstado || estudiante.estadoMatricula === filtroEstado;
-    return coincideBusqueda && coincideEstado;
-  });
+  const estadoReciente: Record<string, number> = {
+    pre_registro: 0,
+    verificado: 1,
+    pago_parcial: 2,
+    rechazado: 3,
+  };
+  const fechaDeOrden = (e: any): number => {
+    const v = e.creadoEn || e.creado_en || e.fechaAdmision || e.id;
+    const t = new Date(v).getTime();
+    return Number.isNaN(t) ? Number(e.id || 0) : t;
+  };
+
+  const estudiantesFiltrados = estudiantes
+    .filter((estudiante) => {
+      const persona = estudiante.persona;
+      if (!persona) return false;
+      const nombreCompleto = `${persona.nombres} ${persona.apellidoPaterno} ${persona.apellidoMaterno}`.toLowerCase();
+      const ci = persona.ci.toLowerCase();
+      const busqueda = terminoBusqueda.toLowerCase();
+      const coincideBusqueda = nombreCompleto.includes(busqueda) || ci.includes(busqueda);
+      const coincideEstado = !filtroEstado || estudiante.estadoMatricula === filtroEstado;
+      return coincideBusqueda && coincideEstado;
+    })
+    // Primero los nuevos / en revisión, luego los más recientes (de arriba hacia abajo)
+    .sort((a: any, b: any) => {
+      const pa = estadoReciente[a.estadoMatricula] ?? 4;
+      const pb = estadoReciente[b.estadoMatricula] ?? 4;
+      if (pa !== pb) return pa - pb;
+      return fechaDeOrden(b) - fechaDeOrden(a);
+    });
 
   const totalPaginas = Math.max(1, Math.ceil(estudiantesFiltrados.length / ESTUDIANTES_POR_PAGINA));
   const inicio = estudiantesFiltrados.length === 0 ? 0 : (pagina - 1) * ESTUDIANTES_POR_PAGINA + 1;
@@ -205,7 +227,9 @@ export default function SeccionEstudiantes() {
                 opciones={[
                   { value: 'pre_registro', etiqueta: 'Pre-registro' },
                   { value: 'verificado', etiqueta: 'Verificado' },
-                  { value: 'matriculado', etiqueta: 'Matriculado' },
+                  { value: 'pago_parcial', etiqueta: 'Pago parcial' },
+                  { value: 'rechazado', etiqueta: 'Rechazado' },
+                  { value: 'matriculado', etiqueta: 'Inscrito' },
                   { value: 'egresado', etiqueta: 'Egresado' },
                   { value: 'retirado', etiqueta: 'Retirado' },
                 ]}
@@ -226,7 +250,7 @@ export default function SeccionEstudiantes() {
                 <CeldaEncabezado>CI</CeldaEncabezado>
                 <CeldaEncabezado>Nombre Completo</CeldaEncabezado>
                 <CeldaEncabezado>Código</CeldaEncabezado>
-                <CeldaEncabezado>Estado Matrícula</CeldaEncabezado>
+                <CeldaEncabezado>Situación del alumno</CeldaEncabezado>
                 <CeldaEncabezado>Fecha Ingreso</CeldaEncabezado>
                 <CeldaEncabezado>Acciones</CeldaEncabezado>
               </FilaTabla>
@@ -245,6 +269,11 @@ export default function SeccionEstudiantes() {
                   <CeldaTabla>{new Date(estudiante.fechaAdmision).toLocaleDateString('es-BO')}</CeldaTabla>
                   <CeldaTabla>
                     <div className="flex items-center gap-2">
+                      {estudiante.estadoMatricula === 'pre_registro' && (
+                        <Boton variante="contorno" tamano="pequeno" title="Registrar pago inicial" onClick={() => router.push(`/cobranzas?estudianteId=${estudiante.id}&paquete=ingreso`)}>
+                          <CreditCard className="w-3.5 h-3.5 mr-1" /> Ir a cobrar
+                        </Boton>
+                      )}
                       <Boton variante="fantasma" tamano="icono" title="Ver perfil" onClick={() => router.push(`/estudiantes/${estudiante.id}`)}>
                         <User className="w-4 h-4" />
                       </Boton>

@@ -48,12 +48,6 @@ export class Estudiante {
   @JoinColumn({ name: 'personaId' })
   persona: Persona;
 
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'numero_titulo_bachiller' })
-  numeroTituloBachiller: string;
-
-  @Column({ type: 'date', nullable: true, name: 'fecha_titulo_bachiller' })
-  fechaTituloBachiller: Date;
-
   @Column({ type: 'varchar', length: 10, name: 'gestion_admision' })
   gestionAdmision: string;
 

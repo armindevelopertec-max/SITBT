@@ -21,6 +21,8 @@ import { Periodo } from '../../entidades/periodo.entidad';
 import { CrearCargoEstudianteDto } from './dto/crear-cargo.dto';
 import { AnularAbonoDto, RegistrarAbonoCargoDto } from './dto/registrar-abono.dto';
 import { CambiarEstadoLiquidacionDto, CrearLiquidacionPersonalDto } from './dto/liquidacion-personal.dto';
+import { CobrarPaqueteIngresoDto } from './dto/cobrar-paquete-ingreso.dto';
+import { TipoCargoEstudiante } from '../../entidades/cargo-estudiante.entidad';
 
 type ContextoAuditoria = {
   actorId?: number | null;
@@ -59,14 +61,14 @@ export class ServicioFinanzas {
   private async obtenerEstudianteActivoParaCobro(manager: any, estudianteId: number): Promise<Estudiante> {
     const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
     if (!estudiante) throw new NotFoundException(`Estudiante ${estudianteId} no encontrado`);
+    // El pre-registro puede pagar primero y completar admisión después.
     const bloqueadosMatricula = [
-      EstadoMatriculaEstudiante.PRE_REGISTRO,
       EstadoMatriculaEstudiante.RECHAZADO,
       EstadoMatriculaEstudiante.RETIRADO,
     ];
     if (bloqueadosMatricula.includes(estudiante.estadoMatricula)) {
       throw new BadRequestException(
-        `No se puede registrar cobro: el estudiante está en estado "${estudiante.estadoMatricula}" (requiere APTO_PARA_INSCRIPCION/verificado y no estar retirado/rechazado).`,
+        `No se puede registrar cobro: el estudiante está en estado "${estudiante.estadoMatricula}" (no se permite cobrar a rechazados ni retirados).`,
       );
     }
     if ([EstadoEstudiante.BAJA, EstadoEstudiante.CONGELADO].includes(estudiante.estado)) {
@@ -75,6 +77,56 @@ export class ServicioFinanzas {
       );
     }
     return estudiante;
+  }
+
+  /** Devuelve claves "estudianteId|anio|numero" de estudiantes con inscripciones en algún periodo. */
+  private async obtenerInscritosEnPeriodos(manager: any, ids: number[]): Promise<Set<string>> {
+    const inscritos = new Set<string>();
+    if (ids.length === 0) return inscritos;
+    const filas: Array<{ estudiante_id: number; anio: string; numero: string }> = await manager.query(
+      `SELECT DISTINCT i.estudiante_id, ges.anio, per.numero
+         FROM inscripciones i
+         JOIN grupos gr ON gr.id = i.grupo_id
+         JOIN periodos per ON per.id = gr.periodo_id
+         JOIN gestiones ges ON ges.id = per."gestionId"
+        WHERE i.estudiante_id IN (${ids.map((_, idx) => `$${idx + 1}`).join(',')})`,
+      ids,
+    );
+    for (const f of filas) inscritos.add(`${f.estudiante_id}|${f.anio}|${f.numero}`);
+    return inscritos;
+  }
+
+  /** Evita cobrar dos veces la matrícula semestral de un mismo gestion/periodo. */
+  private async validarMatriculaSemestralUnica(
+    manager: any,
+    estudianteId: number,
+    gestion: string,
+    periodo: string | null | undefined,
+    tipo: any,
+  ) {
+    if (tipo !== TipoCargoEstudiante.MATRICULA_SEMESTRAL || !periodo?.trim()) return;
+    const gestionTrim = gestion.trim();
+    const periodoCodigo = periodo.trim();
+    const pagados = await manager.find(CargoEstudiante, {
+      where: {
+        estudianteId,
+        gestion: gestionTrim,
+        periodoCodigo,
+        tipo: TipoCargoEstudiante.MATRICULA_SEMESTRAL,
+        estado: EstadoCargoEstudiante.PAGADO,
+      },
+    });
+    if (pagados.length > 0) {
+      throw new ConflictException(
+        `El estudiante ya pagó la matrícula semestral ${periodoCodigo}/${gestionTrim}; no se puede cobrar dos veces.`,
+      );
+    }
+    const inscritos = await this.obtenerInscritosEnPeriodos(manager, [estudianteId]);
+    if (inscritos.has(`${estudianteId}|${gestionTrim}|${periodoCodigo}`)) {
+      throw new ConflictException(
+        `El estudiante ya está inscrito en ${periodoCodigo}/${gestionTrim}; no se puede cobrar la matrícula semestral dos veces.`,
+      );
+    }
   }
 
   private async auditar(
@@ -113,6 +165,7 @@ export class ServicioFinanzas {
 
     return this.dataSource.transaction(async (manager) => {
       await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
+      await this.validarMatriculaSemestralUnica(manager, dto.estudianteId, dto.gestion, dto.periodo, dto.tipo);
       const cargo = manager.create(CargoEstudiante, {
         estudianteId: dto.estudianteId,
         periodoId: dto.periodoId ?? null,
@@ -168,7 +221,21 @@ export class ServicioFinanzas {
     if (filtros.estado) qb.andWhere('cargo.estado = :estado', { estado: filtros.estado });
 
     const [datos, total] = await qb.skip((pagina - 1) * limite).take(limite).getManyAndCount();
-    return { datos, total, pagina, limite };
+
+    // Indica si el alumno ya está inscrito en el periodo del cargo (para no
+    // ofrecer "Ir a preinscripción" ni "Ir a cobrar" a quien ya completó el proceso).
+    const ids = Array.from(new Set(datos.map((c: any) => Number(c.estudianteId))));
+    const inscritos = await this.obtenerInscritosEnPeriodos(this.dataSource, ids);
+
+    return {
+      datos: datos.map((c: any) => ({
+        ...c,
+        yaInscritoEnPeriodo: inscritos.has(`${Number(c.estudianteId)}|${c.gestion}|${c.periodoCodigo}`),
+      })),
+      total,
+      pagina,
+      limite,
+    };
   }
 
   async obtenerCargo(id: string) {
@@ -498,6 +565,7 @@ export class ServicioFinanzas {
         if (existente) return { abono: existente, idempotente: true };
       }
       await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
+      await this.validarMatriculaSemestralUnica(manager, dto.estudianteId, dto.gestion, dto.periodo, dto.tipo);
       const descuento = redondearBs(dto.descuento ?? 0);
       const montoOriginal = redondearBs(dto.monto);
       if (montoOriginal <= 0) throw new BadRequestException('El monto debe ser mayor a 0.');
@@ -559,6 +627,131 @@ export class ServicioFinanzas {
     });
   }
 
+  /**
+   * Cobro de ingreso en un paso: genera y paga los dos cargos semestrales
+   * (PAGO_UNICO_ADMISION + MATRICULA_SEMESTRAL) de forma idempotente.
+   * El estudiante sigue en pre_registro; luego completa/aprueba en Admisión.
+   */
+  async cobrarPaqueteIngreso(
+    dto: CobrarPaqueteIngresoDto,
+    ctx: ContextoAuditoria = {},
+  ) {
+    const clave = dto.claveIdempotencia?.trim() || null;
+    return this.dataSource.transaction(async (manager) => {
+      if (clave) {
+        const existente = await manager.findOne(AbonoCargo, {
+          where: { claveIdempotencia: `${clave}:admision` } as any,
+        });
+        if (existente) {
+          const otro = await manager.findOne(AbonoCargo, {
+            where: { claveIdempotencia: `${clave}:semestral` } as any,
+          });
+          return { cargos: [existente.cargoId, otro?.cargoId], abonos: [existente, otro], idempotente: true };
+        }
+      }
+
+      const estudiante = await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
+      const gestion = dto.gestion.trim();
+      const periodo = dto.periodo.trim();
+      await this.validarMatriculaSemestralUnica(
+        manager,
+        dto.estudianteId,
+        gestion,
+        periodo,
+        TipoCargoEstudiante.MATRICULA_SEMESTRAL,
+      );
+      const fechaPago = dto.fechaPago ? new Date(dto.fechaPago) : new Date();
+      const montoUnico = redondearBs(dto.montoPagoUnico);
+      const montoSemestral = redondearBs(dto.montoMatriculaSemestral);
+      if (montoUnico <= 0 || montoSemestral <= 0) {
+        throw new BadRequestException('Ambos montos (pago único y matrícula semestral) deben ser mayores a 0.');
+      }
+
+      const defs = [
+        {
+          claveGeneracion: `ingreso:${dto.estudianteId}:${gestion}:admision`,
+          tipo: TipoCargoEstudiante.PAGO_UNICO_ADMISION,
+          concepto: 'Pago único de admisión',
+          monto: montoUnico,
+          claveAbono: clave ? `${clave}:admision` : null,
+        },
+        {
+          claveGeneracion: `semestral:${dto.estudianteId}:${gestion}:${periodo}`,
+          tipo: TipoCargoEstudiante.MATRICULA_SEMESTRAL,
+          concepto: `Matrícula semestral ${periodo}/${gestion}`,
+          monto: montoSemestral,
+          claveAbono: clave ? `${clave}:semestral` : null,
+        },
+      ];
+
+      const cargos: CargoEstudiante[] = [];
+      const abonos: AbonoCargo[] = [];
+      for (const def of defs) {
+        let cargo = await manager.findOne(CargoEstudiante, {
+          where: { claveGeneracion: def.claveGeneracion } as any,
+        });
+        if (cargo) {
+          throw new ConflictException(
+            `Ya existe un cargo de ingreso (${def.concepto}) para este estudiante en ${periodo}/${gestion}.`,
+          );
+        }
+        cargo = manager.create(CargoEstudiante, {
+          estudianteId: dto.estudianteId,
+          gestion,
+          periodoCodigo: periodo,
+          concepto: def.concepto,
+          tipo: def.tipo,
+          descripcion: 'Paquete de ingreso semestral (pago inicial)',
+          montoOriginal: formatearMonto(def.monto),
+          descuento: '0.00',
+          montoNeto: formatearMonto(def.monto),
+          montoPagado: formatearMonto(def.monto),
+          saldo: '0.00',
+          moneda: 'BOB',
+          estado: EstadoCargoEstudiante.PAGADO,
+          claveGeneracion: def.claveGeneracion,
+          creadoPor: ctx.actorId ?? null,
+        } as any);
+        cargo = await manager.save(CargoEstudiante, cargo);
+        cargos.push(cargo);
+
+        const abono = manager.create(AbonoCargo, {
+          cargoId: (cargo as any).id,
+          estudianteId: dto.estudianteId,
+          monto: formatearMonto(def.monto),
+          metodoPago: dto.metodoPago,
+          referenciaPago: dto.referenciaPago?.trim() ?? null,
+          reciboInterno: dto.reciboInterno?.trim() ?? null,
+          nroFacturaExterna: dto.nroFacturaExterna?.trim() ?? null,
+          fechaEmisionFactura: dto.fechaEmisionFactura ?? null,
+          comprobanteUrl: dto.comprobanteUrl?.trim() ?? null,
+          fechaPago,
+          estado: EstadoAbonoCargo.CONFIRMADO,
+          claveIdempotencia: def.claveAbono,
+          registradoPor: ctx.actorId ?? null,
+        } as any);
+        abonos.push(await manager.save(AbonoCargo, abono));
+      }
+
+      await this.auditar(manager, {
+        accion: 'COBRO_PAQUETE_INGRESO_SEMESTRAL',
+        tabla: 'cargos_estudiante',
+        registroId: dto.estudianteId,
+        valorNuevo: {
+          estudianteId: dto.estudianteId,
+          gestion,
+          periodo,
+          estadoAlCobrar: estudiante.estadoMatricula,
+          cargos: cargos.map((c: any) => ({ id: c.id, tipo: c.tipo, concepto: c.concepto, monto: c.montoNeto })),
+          abonos: abonos.map((a: any) => a.id),
+        },
+        ctx,
+      });
+
+      return { cargos, abonos, idempotente: false };
+    });
+  }
+
   private async recalcularEstadoIngreso(manager: any, estudianteId: number, gestion: string) {
     const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
     if (!estudiante) return;
@@ -570,14 +763,19 @@ export class ServicioFinanzas {
 
     const cargosIngreso = await manager.find(CargoEstudiante, {
       where: [
-        { estudianteId, gestion, tipo: 'MATRICULA' as any },
-        { estudianteId, gestion, tipo: 'MENSUALIDAD' as any, periodoCodigo: 'I' },
+        { estudianteId, gestion, tipo: TipoCargoEstudiante.PAGO_UNICO_ADMISION },
+        { estudianteId, gestion, tipo: TipoCargoEstudiante.MATRICULA_SEMESTRAL },
       ],
     });
 
-    // Consideramos los cargos del paquete de ingreso (claves generacion ingreso)
-    const paquete = cargosIngreso.filter((c: any) => typeof c.claveGeneracion === 'string' && c.claveGeneracion.startsWith(`ingreso:${estudianteId}:${gestion}:`));
-    const relevantes = paquete.length > 0 ? paquete : cargosIngreso.filter((c: any) => c.tipo === 'MATRICULA' || (c.tipo === 'MENSUALIDAD' && c.periodoCodigo === 'I'));
+    // Consideramos los cargos del paquete de ingreso (claves de generación)
+    const relevantes = cargosIngreso.filter(
+      (c: any) =>
+        (typeof c.claveGeneracion === 'string' &&
+          (c.claveGeneracion.startsWith(`ingreso:${estudianteId}:${gestion}:`) ||
+            c.claveGeneracion.startsWith(`semestral:${estudianteId}:${gestion}:`))) ||
+        [TipoCargoEstudiante.PAGO_UNICO_ADMISION, TipoCargoEstudiante.MATRICULA_SEMESTRAL].includes(c.tipo),
+    );
     if (relevantes.length === 0) return;
 
     const pagados = relevantes.filter((c: any) => c.estado === EstadoCargoEstudiante.PAGADO).length;
@@ -600,55 +798,6 @@ export class ServicioFinanzas {
         motivo: 'Recalculado por estado de cargos de ingreso',
       });
     }
-  }
-
-  async generarPaqueteIngreso(estudianteId: number, gestion: string, ctx: ContextoAuditoria = {}) {
-    return this.dataSource.transaction(async (manager) => {
-      const estudiante = await manager.findOne(Estudiante, { where: { id: estudianteId } });
-      if (!estudiante) throw new NotFoundException(`Estudiante ${estudianteId} no encontrado`);
-      if (![EstadoMatriculaEstudiante.VERIFICADO, EstadoMatriculaEstudiante.PAGO_PARCIAL].includes(estudiante.estadoMatricula)) {
-        throw new BadRequestException('Solo se puede generar el paquete de ingreso para estudiantes APTO_PARA_INSCRIPCION/verificado (o en pago parcial).');
-      }
-      if ([EstadoEstudiante.BAJA, EstadoEstudiante.CONGELADO].includes(estudiante.estado)) {
-        throw new BadRequestException('El estudiante está inactivo.');
-      }
-
-      const defs = [
-        { clave: `ingreso:${estudianteId}:${gestion}:admision`, tipo: 'MATRICULA' as any, concepto: 'Pago único de admisión', monto: '0.00' },
-        { clave: `ingreso:${estudianteId}:${gestion}:matricula-sem-1`, tipo: 'MENSUALIDAD' as any, concepto: 'Matrícula Semestre 1', monto: '0.00', periodoCodigo: 'I' },
-      ];
-      const creados: any[] = [];
-      for (const def of defs) {
-        const existente = await manager.findOne(CargoEstudiante, { where: { claveGeneracion: def.clave } as any });
-        if (existente) { creados.push(existente); continue; }
-        const cargo = manager.create(CargoEstudiante, {
-          estudianteId,
-          gestion,
-          periodoCodigo: (def as any).periodoCodigo ?? 'I',
-          concepto: def.concepto,
-          tipo: def.tipo,
-          descripcion: 'Generado automáticamente por admisión',
-          montoOriginal: def.monto,
-          descuento: '0.00',
-          montoNeto: def.monto,
-          montoPagado: '0.00',
-          saldo: def.monto,
-          moneda: 'BOB',
-          estado: EstadoCargoEstudiante.PENDIENTE,
-          claveGeneracion: def.clave,
-          creadoPor: ctx.actorId ?? null,
-        } as any);
-        creados.push(await manager.save(CargoEstudiante, cargo));
-      }
-      await this.auditar(manager, {
-        accion: 'GENERAR_PAQUETE_INGRESO',
-        tabla: 'cargos_estudiante',
-        registroId: estudianteId,
-        valorNuevo: { gestion, cargos: creados.map((c: any) => c.id) },
-        ctx,
-      });
-      return { estudianteId, gestion, cargos: creados };
-    });
   }
 
   async generarCargosSemestrales(gestion: string, periodoCodigo: string, ctx: ContextoAuditoria = {}) {

@@ -63,7 +63,7 @@ interface HistorialAcademico {
 const etiquetasEstado: Record<string, { etiqueta: string; color: string }> = {
   pre_registro: { etiqueta: 'Pre-registro', color: 'bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-200' },
   verificado: { etiqueta: 'Verificado', color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300' },
-  matriculado: { etiqueta: 'Matriculado', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
+  matriculado: { etiqueta: 'Inscrito', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },
   egresado: { etiqueta: 'Egresado', color: 'bg-muted text-foreground' },
   retirado: { etiqueta: 'Retirado', color: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300' },
   activo: { etiqueta: 'Activo', color: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300' },

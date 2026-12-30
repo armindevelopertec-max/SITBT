@@ -55,7 +55,6 @@ interface DatosEstudiante {
   persona?: {
     id: number;
     ci: string;
-    ci_issued: string;
     nombres: string;
     apellidoPaterno: string;
     apellidoMaterno: string;
@@ -86,7 +85,6 @@ export default function PaginaEditarEstudiante() {
 
   const [datosPersona, setDatosPersona] = useState({
     ci: '',
-    ci_issued: '',
     nombres: '',
     apellidoPaterno: '',
     apellidoMaterno: '',
@@ -138,7 +136,6 @@ export default function PaginaEditarEstudiante() {
       if (estudiante.persona) {
         setDatosPersona({
           ci: estudiante.persona.ci || '',
-          ci_issued: estudiante.persona.ci_issued || '',
           nombres: estudiante.persona.nombres || '',
           apellidoPaterno: estudiante.persona.apellidoPaterno || '',
           apellidoMaterno: estudiante.persona.apellidoMaterno || '',
@@ -233,6 +230,7 @@ export default function PaginaEditarEstudiante() {
     if (!datosEstudiante.fechaAdmision) nuevosErrores.fechaAdmision = 'Fecha de ingreso es requerida';
     if (!datosEstudiante.carreraId) nuevosErrores.carreraId = 'Carrera es requerida';
     if (!datosEstudiante.planEstudioId) nuevosErrores.planEstudioId = 'Plan de estudio es requerido';
+    if (!datosEstudiante.numeroTituloBachiller?.trim()) nuevosErrores.numeroTituloBachiller = 'Número de título de bachiller es requerido';
 
     setErrores(nuevosErrores);
     return Object.keys(nuevosErrores).length === 0;
@@ -318,14 +316,6 @@ export default function PaginaEditarEstudiante() {
                   onChange={(e) => setDatosPersona({ ...datosPersona, ci: e.target.value })}
                   error={errores.ci}
                   placeholder="12345678"
-                />
-              </div>
-              <div>
-                <Entrada
-                  etiqueta="Extensión CI"
-                  value={datosPersona.ci_issued}
-                  onChange={(e) => setDatosPersona({ ...datosPersona, ci_issued: e.target.value })}
-                  placeholder="Opcional"
                 />
               </div>
               <div>
@@ -528,9 +518,10 @@ export default function PaginaEditarEstudiante() {
               </div>
               <div>
                 <Entrada
-                  etiqueta="Número de Título de Bachiller"
+                  etiqueta="Número de Título de Bachiller *"
                   value={datosEstudiante.numeroTituloBachiller}
                   onChange={(e) => setDatosEstudiante({ ...datosEstudiante, numeroTituloBachiller: e.target.value })}
+                  error={errores.numeroTituloBachiller}
                   placeholder="123456"
                 />
               </div>

@@ -68,10 +68,11 @@ export default function PaginaNuevoEstudiante() {
     direccion: '',
   });
 
+  const fechaHoy = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
   const [datosEstudiante, setDatosEstudiante] = useState({
-
-    gestionAdmision: new Date().getFullYear().toString(),
-    fechaAdmision: '',
+    gestionAdmision: '',
+    periodoIngresoId: '',
+    fechaAdmision: fechaHoy,
     carreraId: '',
     planEstudioId: '',
     numeroFolder: '',
@@ -110,7 +111,12 @@ export default function PaginaNuevoEstudiante() {
     setCargandoPlanes(true);
     try {
       const respuesta = await api.get(`/planes-estudio/actual/${carreraId}`);
-      setPlanesEstudio(respuesta.data || []);
+      const planes = respuesta.data || [];
+      setPlanesEstudio(planes);
+      const vigente = planes[0];
+      if (vigente) {
+        setDatosEstudiante((prev) => ({ ...prev, planEstudioId: String(vigente.id) }));
+      }
     } catch (error) {
       console.error('Error al cargar planes de estudio:', error);
     } finally {
@@ -127,15 +133,28 @@ export default function PaginaNuevoEstudiante() {
       todasLasGestiones.forEach((gestion) => {
         if (gestion.periodos && gestion.periodos.length > 0) {
           gestion.periodos.forEach((periodo: any) => {
-            todosLosPeriodos.push({ gestion, periodo });
+            // Solo permitir el periodo abierto actual para registro rápido
+            if (periodo.estado === 'abierto') {
+              todosLosPeriodos.push({ gestion, periodo });
+            }
           });
         }
       });
 
-      setPeriodos(todosLosPeriodos.sort((a, b) => {
+      const ordenados = todosLosPeriodos.sort((a, b) => {
         if (a.gestion.anio !== b.gestion.anio) return b.gestion.anio.localeCompare(a.gestion.anio);
         return a.periodo.numero.localeCompare(b.periodo.numero);
-      }));
+      });
+      setPeriodos(ordenados);
+      // Preseleccionar periodo abierto/actual por defecto (registro rápido)
+      const abierto = ordenados.find((p) => p.periodo.estado === 'abierto') || ordenados.find((p) => p.gestion.esActual) || ordenados[0];
+      if (abierto) {
+        setDatosEstudiante((prev) => ({
+          ...prev,
+          gestionAdmision: prev.gestionAdmision || abierto.gestion.anio,
+          periodoIngresoId: prev.periodoIngresoId || String(abierto.periodo.id),
+        }));
+      }
     } catch (error) {
       console.error('Error al cargar gestiones:', error);
     }
@@ -150,10 +169,11 @@ export default function PaginaNuevoEstudiante() {
     if (!datosPersona.fechaNacimiento) nuevosErrores.fechaNacimiento = 'Fecha de nacimiento es requerida';
     if (!datosPersona.genero) nuevosErrores.genero = 'Género es requerido';
 
-    if (!datosEstudiante.gestionAdmision) nuevosErrores.gestionAdmision = 'Gestión de ingreso es requerida';
+    if (!datosEstudiante.gestionAdmision || !datosEstudiante.periodoIngresoId) nuevosErrores.gestionAdmision = 'Debe existir un periodo abierto para registrar el ingreso';
     if (!datosEstudiante.fechaAdmision) nuevosErrores.fechaAdmision = 'Fecha de ingreso es requerida';
     if (!datosEstudiante.carreraId) nuevosErrores.carreraId = 'Carrera es requerida';
     if (!datosEstudiante.planEstudioId) nuevosErrores.planEstudioId = 'Plan de estudio es requerido';
+    if (!datosEstudiante.numeroTituloBachiller?.trim()) nuevosErrores.numeroTituloBachiller = 'Número de título de bachiller es requerido';
 
     setErrores(nuevosErrores);
     return Object.keys(nuevosErrores).length === 0;
@@ -178,6 +198,7 @@ export default function PaginaNuevoEstudiante() {
       const cargaEstudiante = {
         personaId: personaId,
         gestionAdmision: datosEstudiante.gestionAdmision,
+        periodoIngresoId: datosEstudiante.periodoIngresoId ? Number(datosEstudiante.periodoIngresoId) : undefined,
         fechaAdmision: datosEstudiante.fechaAdmision,
         carreraId: Number(datosEstudiante.carreraId),
         planEstudioId: Number(datosEstudiante.planEstudioId),
@@ -215,18 +236,21 @@ export default function PaginaNuevoEstudiante() {
         </Boton>
         <Migas elementos={[
           { etiqueta: 'Estudiantes', href: '/estudiantes' },
-          { etiqueta: 'Nuevo Estudiante' }
+          { etiqueta: 'Registro rápido' }
         ]} />
       </div>
 
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">Nuevo Estudiante</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Registro rápido de estudiante</h1>
+          <p className="text-sm text-muted-foreground">Solo datos principales para reconocer al estudiante y poder cobrar. El expediente/complementos se completan después en <b>Admisión</b> (acción “Completar datos”).</p>
+        </div>
       </div>
 
       <form onSubmit={enviarFormulario} className="space-y-6">
         <Tarjeta variante="conBorde">
           <EncabezadoTarjeta>
-            <TituloTarjeta>Datos Personales</TituloTarjeta>
+            <TituloTarjeta>Datos personales (registro rápido)</TituloTarjeta>
           </EncabezadoTarjeta>
           <ContenidoTarjeta className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -425,21 +449,20 @@ export default function PaginaNuevoEstudiante() {
 
         <Tarjeta variante="conBorde">
           <EncabezadoTarjeta>
-            <TituloTarjeta>Datos del Estudiante</TituloTarjeta>
+            <TituloTarjeta>Datos académicos (registro rápido)</TituloTarjeta>
           </EncabezadoTarjeta>
           <ContenidoTarjeta className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <Selector
-                  etiqueta="Gestión de Ingreso *"
-                  value={datosEstudiante.gestionAdmision}
-                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, gestionAdmision: e.target.value })}
+                <Entrada
+                  etiqueta="Gestión / Periodo de ingreso (abierto) *"
+                  value={(() => {
+                    const sel = periodos.find((p) => String(p.periodo.id) === datosEstudiante.periodoIngresoId);
+                    return sel ? `${sel.periodo.numero}/${sel.gestion.anio} (abierto)` : '';
+                  })()}
+                  disabled
+                  textoAyuda="Se toma automáticamente de la gestión/periodo abierto; no editable."
                   error={errores.gestionAdmision}
-                  opciones={periodos.map(p => ({
-                    value: `${p.gestion.anio}-${p.periodo.numero}`,
-                    etiqueta: `${p.periodo.numero}/${p.gestion.anio}${p.periodo.estado === 'abierto' ? ' ★' : ''}`,
-                  }))}
-                  placeholder="Seleccionar período..."
                 />
               </div>
               <div>
@@ -475,34 +498,12 @@ export default function PaginaNuevoEstudiante() {
               </div>
               <div>
                 <Entrada
-                  etiqueta="Número de Folder"
-                  value={datosEstudiante.numeroFolder}
-                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, numeroFolder: e.target.value })}
-                  placeholder="F-001"
-                />
-              </div>
-              <div>
-                <Entrada
-                  etiqueta="Código Formulario 01"
-                  value={datosEstudiante.codigoFormulario01}
-                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, codigoFormulario01: e.target.value })}
-                  placeholder="FORM01-2024-001"
-                />
-              </div>
-              <div>
-                <Entrada
-                  etiqueta="Número de Título de Bachiller"
+                  etiqueta="Número de Título de Bachiller *"
                   value={datosEstudiante.numeroTituloBachiller}
                   onChange={(e) => setDatosEstudiante({ ...datosEstudiante, numeroTituloBachiller: e.target.value })}
+                  error={errores.numeroTituloBachiller}
                   placeholder="123456"
-                />
-              </div>
-              <div>
-                <Entrada
-                  etiqueta="Fecha de Título de Bachiller"
-                  type="date"
-                  value={datosEstudiante.fechaTituloBachiller}
-                  onChange={(e) => setDatosEstudiante({ ...datosEstudiante, fechaTituloBachiller: e.target.value })}
+                  textoAyuda="Se verifica que no exista otro título igual en el sistema."
                 />
               </div>
             </div>

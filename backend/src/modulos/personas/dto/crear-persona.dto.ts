@@ -121,6 +121,17 @@ export class CrearPersonaDto {
   @MaxLength(200)
   direccion?: string;
 
+  @ApiPropertyOptional({ example: '123456' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(50)
+  numeroTituloBachiller?: string;
+
+  @ApiPropertyOptional({ example: '2026-01-15' })
+  @IsDateString()
+  @IsOptional()
+  fechaTituloBachiller?: string;
+
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
