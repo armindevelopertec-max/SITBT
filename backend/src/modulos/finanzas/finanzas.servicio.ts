@@ -28,6 +28,11 @@ import {
   EstadoConceptoPago,
   TipoConceptoPago,
 } from '../../entidades/concepto-pago.entidad';
+import { Usuario } from '../../entidades/usuario.entidad';
+import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
+import { Rol } from '../../entidades/rol.entidad';
+import * as bcrypt from 'bcryptjs';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 
 type ContextoAuditoria = {
   actorId?: number | null;
@@ -84,6 +89,34 @@ export class ServicioFinanzas {
     return estudiante;
   }
 
+  /**
+   * Usuario del portal del estudiante: NO se crea al registrar al estudiante,
+   * sino automáticamente con el primer pago de ingreso. Si ya existe (p. ej.
+   * altas anteriores) no se toca. La contraseña temporal en texto plano se
+   * descarta aquí (solo queda el hash); recién se entrega regenerándola en
+   * Preinscripción desde el botón "Usuario".
+   */
+  private async asegurarUsuarioEstudiante(manager: any, estudiante: Estudiante) {
+    const existente = await manager.findOne(Usuario, { where: { personaId: estudiante.personaId } });
+    if (existente) return { creado: false, nombreUsuario: existente.nombreUsuario };
+
+    const nombreUsuario = `est_${estudiante.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const contrasena = generarContrasenaTemporal();
+    const usuario = manager.create(Usuario, {
+      personaId: estudiante.personaId,
+      nombreUsuario,
+      contrasenaHash: await bcrypt.hash(contrasena, 10),
+      estado: 'activo' as any,
+    });
+    const guardado = await manager.save(usuario);
+
+    const rolEstudiante = await manager.findOne(Rol, { where: { codigo: 'estudiante' } });
+    if (rolEstudiante) {
+      await manager.save(manager.create(UsuarioRol, { usuarioId: guardado.id, rolId: rolEstudiante.id }));
+    }
+    return { creado: true, nombreUsuario };
+  }
+
   /** Devuelve claves "estudianteId|anio|numero" de estudiantes con inscripciones en algún periodo. */
   private async obtenerInscritosEnPeriodos(manager: any, ids: number[]): Promise<Set<string>> {
     const inscritos = new Set<string>();
@@ -124,6 +157,23 @@ export class ServicioFinanzas {
     if (pagados.length > 0) {
       throw new ConflictException(
         `El estudiante ya pagó la matrícula semestral ${periodoCodigo}/${gestionTrim}; no se puede cobrar dos veces.`,
+      );
+    }
+    // Un cargo semestral pendiente/parcial/vencido en el mismo periodo TAMBIÉN
+    // bloquea crear otro: duplicaría la deuda (p. ej. tras anular el abono de
+    // un cobro simple, el cargo queda pendiente y debe abonarse ese mismo).
+    const vigentes = await manager.find(CargoEstudiante, {
+      where: {
+        estudianteId,
+        gestion: gestionTrim,
+        periodoCodigo,
+        tipo: TipoCargoEstudiante.MATRICULA_SEMESTRAL,
+      },
+    });
+    const vigente = vigentes.find((c: any) => c.estado !== EstadoCargoEstudiante.ANULADO);
+    if (vigente) {
+      throw new ConflictException(
+        `Ya existe un cargo de matrícula semestral ${periodoCodigo}/${gestionTrim} en estado ${vigente.estado} (Bs ${formatearMonto(aNumero(vigente.montoNeto))}): abónelo desde el detalle de ese cargo en lugar de crear otro.`,
       );
     }
     // Cargos legacy generados como MENSUALIDAD con clave semestral: también cuentan.
@@ -355,6 +405,16 @@ export class ServicioFinanzas {
         cargo.estado = this.recalcularEstadoCargo(cargo);
         await manager.save(CargoEstudiante, cargo);
         await this.recalcularEstadoIngreso(manager, cargo.estudianteId, cargo.gestion);
+        // Primer pago de ingreso también abonando un cargo: usuario en BD.
+        if (
+          cargo.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION ||
+          cargo.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL
+        ) {
+          const estAbono = await manager.findOne(Estudiante, { where: { id: cargo.estudianteId } });
+          if (estAbono && estAbono.gestionAdmision === cargo.gestion) {
+            await this.asegurarUsuarioEstudiante(manager, estAbono);
+          }
+        }
       }
 
       await this.auditar(manager, {
@@ -585,7 +645,7 @@ export class ServicioFinanzas {
         const existente = await manager.findOne(AbonoCargo, { where: { claveIdempotencia: clave } as any });
         if (existente) return { abono: existente, idempotente: true };
       }
-      await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
+      const estudianteCobro = await this.obtenerEstudianteActivoParaCobro(manager, dto.estudianteId);
       await this.validarMatriculaSemestralUnica(manager, dto.estudianteId, dto.gestion, dto.periodo, dto.tipo);
       const descuento = redondearBs(dto.descuento ?? 0);
       const montoOriginal = redondearBs(dto.monto);
@@ -631,6 +691,14 @@ export class ServicioFinanzas {
       try {
         const abonoGuardado = await manager.save(AbonoCargo, abono);
         await this.recalcularEstadoIngreso(manager, dto.estudianteId, dto.gestion.trim());
+        // Primer pago de ingreso también por cobro simple: usuario en BD.
+        if (
+          (dto.tipo === TipoCargoEstudiante.PAGO_UNICO_ADMISION ||
+            dto.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL) &&
+          estudianteCobro.gestionAdmision === dto.gestion.trim()
+        ) {
+          await this.asegurarUsuarioEstudiante(manager, estudianteCobro);
+        }
         await this.auditar(manager, {
           accion: 'COBRO_INMEDIATO',
           tabla: 'cargos_estudiante',
@@ -675,7 +743,9 @@ export class ServicioFinanzas {
           });
           // Repara estudiantes cuyo paquete se cobró antes del recálculo automático.
           await this.recalcularEstadoIngreso(manager, dto.estudianteId, dto.gestion.trim());
-          return { cargos: [existente.cargoId, otro?.cargoId], abonos: [existente, otro], idempotente: true };
+          const estIdem = await manager.findOne(Estudiante, { where: { id: dto.estudianteId } });
+          const usuarioEstudianteIdem = estIdem ? await this.asegurarUsuarioEstudiante(manager, estIdem) : null;
+          return { cargos: [existente.cargoId, otro?.cargoId], abonos: [existente, otro], idempotente: true, usuarioEstudiante: usuarioEstudianteIdem };
         }
       }
 
@@ -718,6 +788,19 @@ export class ServicioFinanzas {
       const cargos: CargoEstudiante[] = [];
       const abonos: AbonoCargo[] = [];
       for (const def of defs) {
+        // Duplicado por tipo/gestión (sin importar clave ni estado): un cargo
+        // simple previo sin clave de generación no debe replicarse vía paquete.
+        const mismoTipo = await manager.find(CargoEstudiante, {
+          where: {
+            estudianteId: dto.estudianteId,
+            gestion,
+            tipo: def.tipo,
+            ...(def.tipo === TipoCargoEstudiante.MATRICULA_SEMESTRAL ? { periodoCodigo: periodo } : {}),
+          } as any,
+        });
+        if (mismoTipo.some((c: any) => c.estado !== EstadoCargoEstudiante.ANULADO)) {
+          throw new ConflictException(def.mensajeYaExiste);
+        }
         let cargo = await manager.findOne(CargoEstudiante, {
           where: { claveGeneracion: def.claveGeneracion } as any,
         });
@@ -764,6 +847,9 @@ export class ServicioFinanzas {
 
       await this.recalcularEstadoIngreso(manager, dto.estudianteId, gestion);
 
+      // Primer pago de ingreso: se crea el usuario del estudiante en BD.
+      const usuarioEstudiante = await this.asegurarUsuarioEstudiante(manager, estudiante);
+
       await this.auditar(manager, {
         accion: 'COBRO_PAQUETE_INGRESO_SEMESTRAL',
         tabla: 'cargos_estudiante',
@@ -775,11 +861,12 @@ export class ServicioFinanzas {
           estadoAlCobrar: estudiante.estadoMatricula,
           cargos: cargos.map((c: any) => ({ id: c.id, tipo: c.tipo, concepto: c.concepto, monto: c.montoNeto })),
           abonos: abonos.map((a: any) => a.id),
+          usuarioEstudiante,
         },
         ctx,
       });
 
-      return { cargos, abonos, idempotente: false };
+      return { cargos, abonos, idempotente: false, usuarioEstudiante };
     });
   }
 
@@ -875,6 +962,16 @@ export class ServicioFinanzas {
         const clave = `semestral:${est.id}:${gestion}:${periodoCodigo}`;
         const existe = await manager.findOne(CargoEstudiante, { where: { claveGeneracion: clave } as any });
         if (existe) continue;
+        // También si ya hay un cargo semestral vigente sin clave (cobro simple/paquete con otra clave).
+        const vigentes = await manager.find(CargoEstudiante, {
+          where: {
+            estudianteId: est.id,
+            gestion,
+            periodoCodigo,
+            tipo: TipoCargoEstudiante.MATRICULA_SEMESTRAL,
+          },
+        });
+        if (vigentes.some((c: any) => c.estado !== EstadoCargoEstudiante.ANULADO)) continue;
         if (!conceptoSemestral || montoSemestral <= 0) {
           omitidosSinConcepto++;
           continue;

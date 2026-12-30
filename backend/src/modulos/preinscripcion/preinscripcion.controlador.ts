@@ -36,6 +36,11 @@ export class ControladorPreinscripcion {
     return this.servicio.crearInscripcionLote(dto);
   }
 
+  @Post('credencial-temporal')
+  obtenerCredencialTemporal(@Body() dto: { estudianteId: number; gestion: string }) {
+    return this.servicio.obtenerOCrearCredencialTemporal(dto);
+  }
+
   @Get('boleta')
   obtenerBoletaInscripcion(
     @Query('estudianteId') estudianteId: number,

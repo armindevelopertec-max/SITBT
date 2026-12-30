@@ -9,7 +9,7 @@ import { randomBytes } from 'crypto';
  * Se usa base64url para evitar caracteres problemáticos al copiar/dictar
  * (+ / =). El resultado tiene exactamente `longitud` caracteres.
  */
-export function generarContrasenaTemporal(longitud = 14): string {
+export function generarContrasenaTemporal(longitud = 8): string {
   if (longitud < 8) {
     throw new Error('La contraseña temporal debe tener al menos 8 caracteres');
   }

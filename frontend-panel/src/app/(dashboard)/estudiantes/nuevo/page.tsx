@@ -7,12 +7,11 @@ import { Tarjeta, ContenidoTarjeta, EncabezadoTarjeta, TituloTarjeta } from '@/c
 import { Boton } from '@/componentes/iu/boton';
 import { Entrada } from '@/componentes/iu/entrada';
 import { Selector } from '@/componentes/iu/selector';
-import { Modal } from '@/componentes/iu/modal';
 import { api } from '@/libreria/api';
 import { mensajeDeError } from '@/libreria/utilidades';
 import { tienePermisoModulo } from '@/libreria/autenticacion';
 import { usarAlmacenAutenticacion } from '@/almacen/almacen-autenticacion';
-import { ArrowLeft, Save, Loader2, Star, User, Key } from 'lucide-react';
+import { ArrowLeft, Save, Loader2, Star } from 'lucide-react';
 
 interface Carrera {
   id: number;
@@ -57,7 +56,6 @@ export default function PaginaNuevoEstudiante() {
   const [planesEstudio, setPlanesEstudio] = useState<PlanEstudio[]>([]);
   const [periodos, setPeriodos] = useState<{ gestion: Gestion; periodo: Periodo }[]>([]);
   const [errores, setErrores] = useState<Record<string, string>>({});
-  const [modalCredenciales, setModalCredenciales] = useState<{ nombreUsuario: string; contrasena: string } | null>(null);
 
   const [datosPersona, setDatosPersona] = useState({
     ci: '',
@@ -234,13 +232,11 @@ export default function PaginaNuevoEstudiante() {
         estado: 'activo',
       };
 
-      const respuesta = await api.post('/estudiantes', cargaEstudiante);
+      await api.post('/estudiantes', cargaEstudiante);
 
-      if (respuesta.data.usuario) {
-        setModalCredenciales(respuesta.data.usuario);
-      } else {
-        router.push('/estudiantes?guardado=1');
-      }
+      // Sin modal de credenciales: el usuario del portal se crea al primer
+      // pago de ingreso y se entrega en Preinscripción (botón "Usuario").
+      router.push('/estudiantes?guardado=1');
     } catch (error: any) {
       console.error('Error al crear estudiante:', error);
       const detalle = mensajeDeError(error, 'Error al crear el estudiante');
@@ -569,46 +565,6 @@ export default function PaginaNuevoEstudiante() {
           </Boton>
         </div>
       </form>
-
-      {modalCredenciales && (
-        <Modal abierto={!!modalCredenciales} alCerrar={() => {
-          setModalCredenciales(null);
-          router.push('/estudiantes');
-        }} titulo="Usuario Creado" tamano="mediano">
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              El estudiante ha sido registrado exitosamente. A continuación encontrará las credenciales de acceso al sistema:
-            </p>
-            <div className="bg-muted/40 p-4 rounded-lg space-y-3">
-              <div className="flex items-center gap-3">
-                <User className="w-5 h-5 text-muted-foreground" />
-                <div>
-                  <p className="text-xs text-muted-foreground">Nombre de usuario</p>
-                  <p className="font-mono font-medium">{modalCredenciales.nombreUsuario}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <Key className="w-5 h-5 text-muted-foreground" />
-                <div>
-                  <p className="text-xs text-muted-foreground">Contraseña temporal</p>
-                  <p className="font-mono font-medium">{modalCredenciales.contrasena}</p>
-                </div>
-              </div>
-            </div>
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              ⚠️ Se recomienda que el estudiante cambie su contraseña después de iniciar sesión.
-            </p>
-            <div className="flex justify-end">
-              <Boton onClick={() => {
-                setModalCredenciales(null);
-                router.push('/estudiantes');
-              }}>
-                Entendido
-              </Boton>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import { Migas } from '@/componentes/iu/migas';
 import { Tarjeta, ContenidoTarjeta } from '@/componentes/iu/tarjeta';
@@ -14,6 +15,7 @@ import { Paginacion } from '@/componentes/iu/paginacion';
 import { cn, formatearMoneda, mensajeDeError, obtenerIniciales } from '@/libreria/utilidades';
 import { CredencialMatricula, type DatosCredencialMatricula } from '@/componentes/credencial-matricula';
 import { BoletaAsignacion, type DatosBoletaAsignacion } from '@/componentes/boleta-asignacion';
+import { CredencialUsuarioPortal } from '@/componentes/credencial-usuario';
 import {
   Search,
   Loader2,
@@ -152,6 +154,7 @@ const PASOS: { id: Exclude<Paso, 'success'>; etiqueta: string; icono: LucideIcon
 ];
 
 export default function PaginaPreinscripcion() {
+  const router = useRouter();
   const { usuario } = usarAlmacenAutenticacion();
   const [paso, setPaso] = useState<Paso>('search');
   const [cargando, setCargando] = useState(false);
@@ -203,6 +206,12 @@ export default function PaginaPreinscripcion() {
 
   const [credencialAbierta, setCredencialAbierta] = useState(false);
   const [boletaAbierta, setBoletaAbierta] = useState(false);
+  const [credencialUsuario, setCredencialUsuario] = useState<{
+    nombreUsuario: string;
+    contrasena: string | null;
+    yaActivado: boolean;
+  } | null>(null);
+  const [cargandoUsuario, setCargandoUsuario] = useState(false);
 
   // Documentos de un estudiante ya inscrito (acciones en la lista).
   const [documentoEstudiante, setDocumentoEstudiante] = useState<EstudianteInscrito | null>(null);
@@ -708,6 +717,7 @@ export default function PaginaPreinscripcion() {
     setEstadoInscripcionActual(null);
     setGruposInscritosDelEstudiante([]);
     setResultadoInscripcion(null);
+    setCredencialUsuario(null);
   };
 
   // Motivo por el que el estudiante no puede iniciar la preinscripción
@@ -997,18 +1007,6 @@ export default function PaginaPreinscripcion() {
     } finally {
       setCargando(false);
     }
-  };
-
-  const reiniciarFlujo = () => {
-    setPaso('search');
-    setError(null);
-    setMensaje(null);
-    setEstudianteSeleccionado(null);
-    reiniciarDatosEstudiante();
-    setEstadoInscripcionPorEstudiante(new Map());
-    setConsultaBusqueda('');
-    setBusquedaRealizada(false);
-    setEstudiantes([]);
   };
 
   const indiceActual = paso === 'success' ? PASOS.length : PASOS.findIndex((p) => p.id === paso);
@@ -1808,6 +1806,50 @@ export default function PaginaPreinscripcion() {
     );
   };
 
+  const verCredencialUsuario = async () => {
+    if (!estudianteSeleccionado) return;
+    try {
+      setCargandoUsuario(true);
+      setError(null);
+      const respuesta = await api.post('/preinscripcion/credencial-temporal', {
+        estudianteId: estudianteSeleccionado.id,
+        gestion: gestionVigente(),
+      });
+      setCredencialUsuario(respuesta.data);
+    } catch (error) {
+      setError(mensajeDeError(error, 'No se pudo obtener la credencial del estudiante'));
+    } finally {
+      setCargandoUsuario(false);
+    }
+  };
+
+  const imprimirUsuarioPortal = () => {
+    const contenido = document.getElementById('usuario-portal-print');
+    if (!contenido) {
+      setError('La credencial de usuario aún no está disponible para imprimir. Ábrala desde el botón «Usuario» e inténtelo de nuevo.');
+      return;
+    }
+    const ventana = window.open('', '_blank', 'width=760,height=640');
+    if (!ventana) {
+      setError('El navegador bloqueó la ventana de impresión de la credencial de usuario. Permita ventanas emergentes e inténtelo de nuevo.');
+      return;
+    }
+    ventana.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"/>
+      <title>Credencial de acceso al portal</title>
+      <style>
+        @page { size: A4 portrait; margin: 12mm; }
+        body { margin:0; background:#f0f0f0; font-family: Arial, Helvetica, sans-serif; }
+        .acciones { padding: 10px 14px; }
+        .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #14213d; background: #14213d; color: #fff; font-size: 13px; cursor: pointer; }
+        @media print { .acciones{display:none;} body{background:#fff;} }
+      </style></head><body>
+      <div class="acciones"><button class="btn" onclick="window.print()">Imprimir credencial de acceso</button></div>
+      ${contenido.outerHTML}
+      </body></html>`);
+    ventana.document.close();
+    ventana.focus();
+  };
+
   /* ------------------------------ Paso: Éxito ------------------------------ */
   const renderizarExito = () => (
     <TablaPasoTarjeta sinCuerpo>
@@ -1866,10 +1908,16 @@ export default function PaginaPreinscripcion() {
         )}
 
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Boton variante="contorno" onClick={reiniciarFlujo}>
+          <Boton variante="contorno" onClick={() => router.push('/admision-gestion')}>
             <RotateCcw className="mr-2 h-4 w-4" />
             Nueva inscripción
           </Boton>
+          {estadoPagos?.esEstudianteNuevo && (
+            <Boton variante="contorno" onClick={() => void verCredencialUsuario()} cargando={cargandoUsuario}>
+              <UserRound className="mr-2 h-4 w-4" />
+              Usuario
+            </Boton>
+          )}
           <Boton variante="contorno" onClick={() => setCredencialAbierta(true)}>
             <CreditCard className="mr-2 h-4 w-4" />
             Ver credencial matrícula
@@ -1927,6 +1975,42 @@ export default function PaginaPreinscripcion() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {credencialUsuario && estudianteSeleccionado && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+            <div className="max-h-[94vh] w-full max-w-[96vw] overflow-auto rounded-2xl border border-border bg-background p-5 shadow-xl">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-foreground">Credencial de usuario</h3>
+                  <p className="text-sm text-muted-foreground">Tal como se imprimirá · acceso al portal del estudiante.</p>
+                </div>
+                <div className="flex gap-2">
+                  <Boton variante="contorno" onClick={() => setCredencialUsuario(null)}>Cerrar</Boton>
+                  <Boton onClick={imprimirUsuarioPortal}>
+                    <Printer className="mr-2 h-4 w-4" />
+                    Imprimir credencial de usuario
+                  </Boton>
+                </div>
+              </div>
+              <div className="overflow-auto rounded-xl border border-border bg-muted/30 p-6 flex justify-center">
+                <div id="usuario-portal-print">
+                  <CredencialUsuarioPortal
+                    datos={{
+                      estudiante: [estudianteSeleccionado.persona?.nombres, estudianteSeleccionado.persona?.apellidoPaterno, estudianteSeleccionado.persona?.apellidoMaterno]
+                        .filter(Boolean)
+                        .join(' '),
+                      ci: estudianteSeleccionado.persona?.ci ?? '',
+                      contrasena: credencialUsuario.contrasena,
+                    }}
+                  />
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Vista previa idéntica a la impresión. Entregue esta copia solo al estudiante{credencialUsuario.contrasena ? ': la contraseña se muestra una sola vez' : ''}.
+              </p>
             </div>
           </div>
         )}

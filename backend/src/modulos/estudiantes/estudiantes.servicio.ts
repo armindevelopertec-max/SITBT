@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import * as bcrypt from 'bcryptjs';
 import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
 import {
   CargoEstudiante,
@@ -29,16 +28,7 @@ import { GrupoEstudiante } from '../../entidades/grupo-estudiante.entidad';
 import { RegistroConsentimiento } from '../../entidades/registro-consentimiento.entidad';
 import { CrearEstudianteDto } from './dto/crear-estudiante.dto';
 import { ActualizarEstudianteDto } from './dto/actualizar-estudiante.dto';
-import { generarContrasenaTemporal } from '../../comun/contrasenas';
 import { ServicioAuditoria } from '../auditoria/auditoria.servicio';
-
-export interface EstudianteCreadoConUsuario {
-  estudiante: Estudiante;
-  usuario: {
-    nombreUsuario: string;
-    contrasena: string;
-  };
-}
 
 @Injectable()
 export class ServicioEstudiantes {
@@ -152,7 +142,7 @@ export class ServicioEstudiantes {
     return { apto: !motivo, motivo, estadoMatricula: estudiante.estadoMatricula };
   }
 
-  async crear(crearEstudianteDto: CrearEstudianteDto): Promise<EstudianteCreadoConUsuario> {
+  async crear(crearEstudianteDto: CrearEstudianteDto) {
     const estudianteExistente = await this.repositorioEstudiante.findOne({
       where: { personaId: crearEstudianteDto.personaId },
     });
@@ -202,63 +192,21 @@ export class ServicioEstudiantes {
       }
     }
 
-    // Las escrituras van en una transacción: si falla la creación del usuario
-    // (nombre duplicado, error de BD...) no queda un estudiante huérfano.
-    const creado = await this.fuenteDatos.transaction(async (gestor) => {
+    // Sin usuario aquí: se crea automáticamente al registrar el primer pago
+    // de ingreso (Cobranzas) y la credencial temporal se entrega recién en
+    // Preinscripción (botón "Usuario"), nunca al momento del alta.
+    const estudianteGuardado = await this.fuenteDatos.transaction(async (gestor) => {
       const datosEstudiante = {
         ...crearEstudianteDto,
         codigoInscripcion,
         estadoMatricula: EstadoMatriculaEstudiante.PRE_REGISTRO, // nuevo ingreso: entra en revisión
       };
       const estudiante = gestor.create(Estudiante, datosEstudiante);
-      const estudianteGuardado = await gestor.save(estudiante);
-
-      const nombreUsuario = `est_${estudianteGuardado.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      const usuarioExistente = await gestor.findOne(Usuario, {
-        where: [
-          { nombreUsuario },
-          { personaId: estudianteGuardado.personaId },
-        ],
-      });
-      if (usuarioExistente) {
-        throw new ConflictException(
-          `La persona ya tiene un usuario (${usuarioExistente.nombreUsuario})`,
-        );
-      }
-
-      // Contraseña aleatoria: no derivarla de la CI ni del año.
-      const contrasena = generarContrasenaTemporal();
-      const hashContrasena = await bcrypt.hash(contrasena, 10);
-      const usuario = gestor.create(Usuario, {
-        personaId: estudianteGuardado.personaId,
-        nombreUsuario,
-        contrasenaHash: hashContrasena,
-        estado: 'activo' as any,
-      });
-      const usuarioGuardado = await gestor.save(usuario);
-
-      const rolEstudiante = await gestor.findOne(Rol, {
-        where: { codigo: 'estudiante' },
-      });
-      if (rolEstudiante) {
-        const usuarioRol = gestor.create(UsuarioRol, {
-          usuarioId: usuarioGuardado.id,
-          rolId: rolEstudiante.id,
-        });
-        await gestor.save(usuarioRol);
-      }
-
-      return {
-        estudiante: estudianteGuardado,
-        usuario: {
-          nombreUsuario,
-          contrasena,
-        },
-      };
+      return gestor.save(estudiante);
     });
 
     // obtenerUno evalúa la aptitud y adjunta motivoAdmision/aptoAdmision.
-    return { ...creado, estudiante: await this.obtenerUno(creado.estudiante.id) };
+    return this.obtenerUno(estudianteGuardado.id);
   }
 
   async obtenerTodos(

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
 import { Estudiante, EstadoEstudiante, EstadoMatriculaEstudiante } from '../../entidades/estudiante.entidad';
@@ -24,6 +24,11 @@ import {
   EstadoConvalidacion,
 } from '../../entidades/convalidacion-estudiante.entidad';
 import { DocumentoEmitido, TipoDocumento } from '../../entidades/documento-emitido.entidad';
+import { Usuario, EstadoUsuario } from '../../entidades/usuario.entidad';
+import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
+import { Rol } from '../../entidades/rol.entidad';
+import * as bcrypt from 'bcryptjs';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 import { ServicioGrupos } from '../grupos/grupos.servicio';
 import { ServicioMateriasImpartidas } from '../materias-impartidas/materias-impartidas.servicio';
 import { VerificarPagosDto, ResultadoVerificarPagos } from './dto/verificar-pagos.dto';
@@ -74,6 +79,14 @@ export class ServicioPreinscripcion {
     private readonly servicioGrupos: ServicioGrupos,
     private readonly servicioMateriasImpartidas: ServicioMateriasImpartidas,
     private readonly fuenteDatos: DataSource,
+    // Al final a propósito: los tests instancian el servicio con mocks
+    // posicionales y asumen fuenteDatos en el índice 19.
+    @InjectRepository(Usuario)
+    private repositorioUsuario: Repository<Usuario>,
+    @InjectRepository(UsuarioRol)
+    private repositorioUsuarioRol: Repository<UsuarioRol>,
+    @InjectRepository(Rol)
+    private repositorioRol: Repository<Rol>,
   ) {}
 
   async verificarPagos(dto: VerificarPagosDto): Promise<ResultadoVerificarPagos> {
@@ -264,6 +277,93 @@ export class ServicioPreinscripcion {
       pagosRealizados,
       esEstudianteNuevo,
     };
+  }
+
+  /**
+   * Credencial del portal para el botón "Usuario" de la pantalla final de
+   * Preinscripción. Solo primer semestre / nuevo ingreso (gestionAdmision =
+   * gestion indicada) y solo después del primer pago de ingreso. En BD solo
+   * queda el hash: si el usuario nunca ingresó, se (re)genera la temporal y
+   * se devuelve en texto plano una sola vez; si ya ingresó, no se toca.
+   */
+  async obtenerOCrearCredencialTemporal(dto: { estudianteId: number; gestion: string }) {
+    const estudiante = await this.repositorioEstudiante.findOne({
+      where: { id: dto.estudianteId },
+      relations: ['persona'],
+    });
+    if (!estudiante) throw new NotFoundException('Estudiante no encontrado');
+
+    const gestion = (dto.gestion || '').trim();
+    if (!gestion || estudiante.gestionAdmision !== gestion) {
+      throw new BadRequestException(
+        'La credencial temporal solo se entrega a estudiantes de primer semestre (nuevo ingreso).',
+      );
+    }
+
+    const [cargosPagados, pagosPagados] = await Promise.all([
+      this.repositorioCargo.find({
+        where: { estudianteId: estudiante.id, gestion, estado: EstadoCargoEstudiante.PAGADO },
+      }),
+      this.repositorioPago.find({
+        where: { estudianteId: estudiante.id, gestion, estado: EstadoPago.PAGADO },
+        relations: ['concepto'],
+      }),
+    ]);
+    const tienePrimerPago =
+      cargosPagados.some((cargo) => {
+        const tipo = this.tipoConceptoDeCargo(cargo);
+        return tipo === TipoConceptoPago.UNICO || tipo === TipoConceptoPago.SEMESTRAL;
+      }) ||
+      pagosPagados.some(
+        (pago) =>
+          pago.concepto?.tipo === TipoConceptoPago.UNICO ||
+          pago.concepto?.tipo === TipoConceptoPago.SEMESTRAL,
+      );
+    if (!tienePrimerPago) {
+      throw new BadRequestException(
+        'El usuario del portal se entrega después del primer pago de ingreso.',
+      );
+    }
+
+    return this.fuenteDatos.transaction(async (manager) => {
+      const repoUsuario = manager.getRepository(Usuario);
+      let usuario = await repoUsuario.findOne({ where: { personaId: estudiante.personaId } });
+      const contrasena = generarContrasenaTemporal();
+
+      if (!usuario) {
+        const nombreUsuario = `est_${estudiante.codigoInscripcion.replace(/[^a-zA-Z0-9]/g, '_')}`;
+        const choque = await repoUsuario.findOne({ where: { nombreUsuario } });
+        if (choque) {
+          throw new ConflictException(
+            `El nombre de usuario ${nombreUsuario} ya pertenece a otra persona.`,
+          );
+        }
+        usuario = repoUsuario.create({
+          personaId: estudiante.personaId,
+          nombreUsuario,
+          contrasenaHash: await bcrypt.hash(contrasena, 10),
+          estado: EstadoUsuario.ACTIVO,
+        });
+        usuario = await repoUsuario.save(usuario);
+
+        const rolEstudiante = await manager.findOne(Rol, { where: { codigo: 'estudiante' } });
+        if (rolEstudiante) {
+          await manager.save(
+            manager.create(UsuarioRol, { usuarioId: usuario.id, rolId: rolEstudiante.id }),
+          );
+        }
+        return { nombreUsuario: usuario.nombreUsuario, contrasena, creado: true, yaActivado: false };
+      }
+
+      if (usuario.ultimoAcceso) {
+        return { nombreUsuario: usuario.nombreUsuario, contrasena: null, creado: false, yaActivado: true };
+      }
+
+      usuario.contrasenaHash = await bcrypt.hash(contrasena, 10);
+      usuario.estado = EstadoUsuario.ACTIVO;
+      await repoUsuario.save(usuario);
+      return { nombreUsuario: usuario.nombreUsuario, contrasena, creado: false, yaActivado: false };
+    });
   }
 
   async calcularMaterias(dto: CalcularMateriasDto): Promise<ResultadoCalcularMaterias> {

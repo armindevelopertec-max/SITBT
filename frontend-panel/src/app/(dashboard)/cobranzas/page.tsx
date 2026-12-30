@@ -34,7 +34,7 @@ interface Cargo {
   fechaVencimiento?: string;
   estado: string;
   yaInscritoEnPeriodo?: boolean;
-  estudiante?: { codigoInscripcion: string; estadoMatricula?: string; estado?: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
+  estudiante?: { codigoInscripcion: string; gestionAdmision?: string; estadoMatricula?: string; estado?: string; persona?: { nombres: string; apellidoPaterno: string; apellidoMaterno?: string; ci?: string } };
   abonos?: Abono[];
 }
 
@@ -53,6 +53,7 @@ interface Abono {
 interface Estudiante {
   id: number;
   codigoInscripcion: string;
+  gestionAdmision?: string;
   estadoMatricula?: string;
   estado?: string;
   persona?: { ci: string; nombres: string; apellidoPaterno: string; apellidoMaterno: string };
@@ -187,7 +188,13 @@ export default function PaginaCobranzas() {
         tipo: pagadoUnico ? 'MATRICULA_SEMESTRAL' : 'PAGO_UNICO_ADMISION',
       }));
     } else {
-      setModoPaqueteIngreso(paqueteSolicitado || est.estadoMatricula === 'pre_registro');
+      // Nuevo ingreso en la gestión cobrada: corresponde el paquete completo
+      // (pago único + matrícula semestral), aunque al crear con título válido
+      // ya haya quedado "verificado" y no "pre_registro".
+      const esIngresoNuevo =
+        est.gestionAdmision === gestionCobro &&
+        ['pre_registro', 'verificado', 'pago_parcial'].includes(est.estadoMatricula || '');
+      setModoPaqueteIngreso(paqueteSolicitado || esIngresoNuevo);
     }
   };
 
@@ -711,6 +718,9 @@ export default function PaginaCobranzas() {
                           {c.tipo === 'MATRICULA_SEMESTRAL' && c.estado === 'PAGADO' && Number(c.montoNeto) > 0 &&
                             !c.yaInscritoEnPeriodo &&
                             !['pre_registro', 'rechazado', 'retirado', 'egresado'].includes(c.estudiante?.estadoMatricula || '') &&
+                            // Nuevo ingreso sin pago único pagado: aún no puede preinscribirse.
+                            (c.estudiante?.gestionAdmision !== c.gestion ||
+                              cargos.some((otro) => otro.estudianteId === c.estudianteId && otro.tipo === 'PAGO_UNICO_ADMISION' && otro.estado === 'PAGADO' && otro.gestion === c.gestion)) &&
                             (!c.estudiante?.estado || c.estudiante.estado === 'activo') && (
                             <Boton variante="contorno" tamano="pequeno" title="Continuar proceso de preinscripción con los datos del estudiante"
                               onClick={() => router.push(`/preinscripcion?estudianteId=${c.estudianteId}&gestion=${encodeURIComponent(c.gestion)}${c.periodoCodigo ? `&periodo=${encodeURIComponent(c.periodoCodigo)}` : ''}`)}>
@@ -823,7 +833,7 @@ export default function PaginaCobranzas() {
               </div>
             ) : (
               <div>
-                <BuscadorFiltro placeholder="Buscar por nombre o CI..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
+                <BuscadorFiltro placeholder="Buscar por nombre, CI o código de inscripción..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
                 {estudiantes.length > 0 && (
                   <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border divide-y divide-gray-100">
                     {estudiantes.map((e) => (
@@ -880,7 +890,7 @@ export default function PaginaCobranzas() {
               </div>
             ) : (
               <div>
-                <BuscadorFiltro placeholder="Buscar por nombre o CI..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
+                <BuscadorFiltro placeholder="Buscar por nombre, CI o código de inscripción..." value={busquedaEstudiante} onChange={(v) => { setBusquedaEstudiante(v); if (v.trim().length >= 2) buscarEstudiantes(v); else setEstudiantes([]); }} />
                 {estudiantes.length > 0 && (
                   <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border divide-y divide-gray-100">
                     {estudiantes.map((e) => (

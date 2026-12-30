@@ -50,14 +50,14 @@ async function sembrarAdmin() {
     // 2. Persona y usuario admin
     console.log('\n[2/3] Asegurando usuario admin...');
     let resultadoPersona: any[] = await ejecutor.query(
-      `SELECT id FROM personas WHERE ci = '0000001'`
+      `SELECT id FROM personas WHERE ci = '1111111'`
     );
 
     let idPersona: number;
     if (resultadoPersona.length === 0) {
       const insertada: any[] = await ejecutor.query(
         `INSERT INTO personas (ci, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, genero, "estadoCivil", nacionalidad, correo, estado)
-         VALUES ('0000001', 'Administrador', 'Sistema', 'SITBT', '1990-01-01', 'M', 'Soltera(o)', 'Boliviana', 'admin@sitbt.edu.bo', 'activo')
+         VALUES ('1111111', 'Administrador', 'Sistema', 'SITBT', '1990-01-01', 'M', 'Soltera(o)', 'Boliviana', 'admin@sitbt.edu.bo', 'activo')
          RETURNING id`
       );
       idPersona = insertada[0].id;

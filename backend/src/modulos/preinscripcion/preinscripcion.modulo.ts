@@ -19,6 +19,9 @@ import { Calificacion } from '../../entidades/calificacion.entidad';
 import { ConvalidacionEstudiante } from '../../entidades/convalidacion-estudiante.entidad';
 import { DocumentoEmitido } from '../../entidades/documento-emitido.entidad';
 import { PlanEstudio } from '../../entidades/plan-estudio.entidad';
+import { Usuario } from '../../entidades/usuario.entidad';
+import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
+import { Rol } from '../../entidades/rol.entidad';
 import { ModuloGrupos } from '../grupos/grupos.modulo';
 import { ModuloMateriasImpartidas } from '../materias-impartidas/materias-impartidas.modulo';
 
@@ -42,6 +45,9 @@ import { ModuloMateriasImpartidas } from '../materias-impartidas/materias-impart
       ConvalidacionEstudiante,
       DocumentoEmitido,
       PlanEstudio,
+      Usuario,
+      UsuarioRol,
+      Rol,
     ]),
     ModuloGrupos,
     ModuloMateriasImpartidas,

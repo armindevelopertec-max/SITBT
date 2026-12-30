@@ -75,6 +75,11 @@ export class ControladorUsuarios {
     return this.servicioUsuarios.cambiarContrasena(id, cuerpo.nuevaContrasena);
   }
 
+  @Post(':id/generar-contrasena-temporal')
+  generarContrasenaTemporal(@Param('id', ParseIntPipe) id: number) {
+    return this.servicioUsuarios.generarContrasenaTemporal(id);
+  }
+
   @Post(':id/asignar-rol/:rolId')
   asignarRol(@Param('id', ParseIntPipe) id: number, @Param('rolId', ParseIntPipe) rolId: number) {
     return this.servicioUsuarios.asignarRol(id, rolId);

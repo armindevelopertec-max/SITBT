@@ -201,10 +201,6 @@ export default function SeccionEstudiantes() {
 
   const restablecerContrasena = async () => {
     if (!modalCredenciales) return;
-    if (!modalCredenciales.ci) {
-      alert('No se puede generar la contraseña: falta el CI del estudiante.');
-      return;
-    }
     setCargandoRestablecer(true);
     try {
       const respuesta = await api.get(`/usuarios?personaId=${modalCredenciales.personaId}`);
@@ -213,8 +209,10 @@ export default function SeccionEstudiantes() {
         alert('Este estudiante no tiene un usuario asignado; no hay contraseña para restablecer.');
         return;
       }
-      const nuevaContrasena = `${modalCredenciales.ci}-${new Date().getFullYear()}`;
-      await api.post(`/usuarios/${usuarios[0].id}/cambiar-contrasena`, { nuevaContrasena });
+      // La temporal la genera el servidor (aleatoria): nunca derivarla del CI/año.
+      const generada = await api.post(`/usuarios/${usuarios[0].id}/generar-contrasena-temporal`);
+      const nuevaContrasena = generada.data?.contrasena;
+      if (!nuevaContrasena) throw new Error('El servidor no devolvió la contraseña temporal.');
       setModalCredenciales({ ...modalCredenciales, contrasenaNueva: nuevaContrasena });
     } catch (error) {
       console.error('Error al restablecer contraseña:', error);

@@ -75,7 +75,7 @@ export default function AccederPage() {
             <form onSubmit={enviarFormulario} className="space-y-6">
               <div>
                 <label className="block text-sm font-medium text-foreground mb-2">
-                  Usuario
+                  CI, matrícula o usuario
                 </label>
                 <div className="relative">
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
@@ -84,7 +84,7 @@ export default function AccederPage() {
                     value={nombreUsuario}
                     onChange={(e) => setNombreUsuario(e.target.value)}
                     className="w-full pl-12 pr-4 py-3 bg-background border border-input rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-1 focus:ring-ring transition-all"
-                    placeholder="Ingrese su usuario"
+                    placeholder="Ingrese su CI, matrícula o usuario"
                     required
                   />
                 </div>

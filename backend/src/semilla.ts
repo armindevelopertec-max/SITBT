@@ -54,7 +54,7 @@ async function sembrar() {
     console.log('\n[2/4] Creando persona administradora...');
     const resultadoPersona: any[] = await ejecutorConsultas.query(
       `SELECT id FROM personas WHERE ci = $1`,
-      ['0000001']
+      ['1111111']
     );
 
     let idPersona: number;
@@ -63,7 +63,7 @@ async function sembrar() {
         `INSERT INTO personas (ci, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, genero, "estadoCivil", nacionalidad, correo, estado)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'activo')
          RETURNING id`,
-        ['0000001', 'Administrador', 'Sistema', 'SITBT', '1990-01-01', 'M', 'Soltera(o)', 'Boliviana', 'admin@sitbt.edu.bo']
+        ['1111111', 'Administrador', 'Sistema', 'SITBT', '1990-01-01', 'M', 'Soltera(o)', 'Boliviana', 'admin@sitbt.edu.bo']
       );
       idPersona = resultadoInsercion[0].id;
       console.log('  ✓ Persona creada');

@@ -35,7 +35,7 @@ Todos son **idempotentes**: se pueden reejecutar sin duplicar registros.
 Semilla mínima del sistema:
 
 - Rol `administrador` (activo).
-- Persona `CI 0000001` (Administrador Sistema SITBT).
+- Persona `CI 1111111` (Administrador Sistema SITBT).
 - Usuario `admin` / `admin123`.
 - Asignación del rol `administrador` al usuario.
 

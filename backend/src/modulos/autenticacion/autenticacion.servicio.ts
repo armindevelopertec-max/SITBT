@@ -6,6 +6,7 @@ import { In, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { Persona } from '../../entidades/persona.entidad';
+import { Estudiante } from '../../entidades/estudiante.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { EstadoRol, Rol } from '../../entidades/rol.entidad';
 import { EstadoPermiso, Permiso } from '../../entidades/permiso.entidad';
@@ -26,6 +27,8 @@ export class AutenticacionServicio {
     private repositorioPermiso: Repository<Permiso>,
     private servicioJwt: JwtService,
     private servicioSesiones: ServicioSesionesRedis,
+    @InjectRepository(Estudiante)
+    private repositorioEstudiante: Repository<Estudiante>,
   ) {}
 
   async registrar(datos: {
@@ -71,10 +74,35 @@ export class AutenticacionServicio {
       throw new BadRequestException('El nombre de usuario y la contraseña son obligatorios');
     }
 
-    const usuario = await (this.repositorioUsuario.findOne as any)({
-      where: { nombreUsuario: nombreUsuario },
+    // El nombre de usuario (est_..., admin) es interno para administración:
+    // el estudiante ingresa con su CI o su número de matrícula (registro
+    // único). Se acepta CI, n.º de matrícula o nombre de usuario.
+    const identificador = nombreUsuario.trim();
+    let usuario: any = await (this.repositorioUsuario.findOne as any)({
+      where: { nombreUsuario: identificador },
       relations: ['persona'],
     });
+    if (!usuario) {
+      const persona = await this.repositorioPersona.findOne({ where: { ci: identificador } });
+      if (persona) {
+        usuario = await (this.repositorioUsuario.findOne as any)({
+          where: { personaId: persona.id },
+          relations: ['persona'],
+        });
+      }
+    }
+    if (!usuario) {
+      const estudiante = await this.repositorioEstudiante
+        .createQueryBuilder('estudiante')
+        .where('UPPER(estudiante.codigoInscripcion) = UPPER(:codigo)', { codigo: identificador })
+        .getOne();
+      if (estudiante) {
+        usuario = await (this.repositorioUsuario.findOne as any)({
+          where: { personaId: estudiante.personaId },
+          relations: ['persona'],
+        });
+      }
+    }
 
     if (!usuario) {
       throw new UnauthorizedException('Credenciales inválidas');

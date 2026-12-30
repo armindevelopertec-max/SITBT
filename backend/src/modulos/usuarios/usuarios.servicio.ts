@@ -11,6 +11,7 @@ import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { Rol } from '../../entidades/rol.entidad';
 import { CrearUsuarioDto } from './dto/crear-usuario.dto';
 import { ActualizarUsuarioDto } from './dto/actualizar-usuario.dto';
+import { generarContrasenaTemporal } from '../../comun/contrasenas';
 import { ServicioSesionesRedis } from '../redis/servicio-sesiones-redis';
 
 @Injectable()
@@ -137,6 +138,22 @@ export class ServicioUsuarios {
     usuario.contrasenaHash = await bcrypt.hash(nuevaContrasena, 10);
     await this.usuarioRepository.save(usuario);
     await this.servicioSesiones.revocarTodosDelUsuario(id);
+  }
+
+  /**
+   * Genera una contraseña temporal aleatoria (nunca derivada de CI/año) y la
+   * devuelve en texto plano una sola vez para entregarla al usuario. La
+   * generación vive en el servidor: el frontend no fabrica contraseñas.
+   */
+  async generarContrasenaTemporal(id: number): Promise<{ nombreUsuario: string; contrasena: string }> {
+    const registro = await this.usuarioRepository.findOne({ where: { id } });
+    if (!registro) throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    const contrasena = generarContrasenaTemporal();
+    registro.contrasenaHash = await bcrypt.hash(contrasena, 10);
+    registro.estado = EstadoUsuario.ACTIVO;
+    await this.usuarioRepository.save(registro);
+    await this.servicioSesiones.revocarTodosDelUsuario(id);
+    return { nombreUsuario: registro.nombreUsuario, contrasena };
   }
 
   async asignarRol(usuarioId: number, rolId: number): Promise<UsuarioRol> {

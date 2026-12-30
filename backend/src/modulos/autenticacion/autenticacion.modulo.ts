@@ -11,13 +11,14 @@ import { EstrategiaJwt } from './estrategia-jwt';
 import { GuardaRoles } from './guarda-roles';
 import { Usuario } from '../../entidades/usuario.entidad';
 import { Persona } from '../../entidades/persona.entidad';
+import { Estudiante } from '../../entidades/estudiante.entidad';
 import { UsuarioRol } from '../../entidades/usuario-rol.entidad';
 import { Rol } from '../../entidades/rol.entidad';
 import { Permiso } from '../../entidades/permiso.entidad';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Usuario, Persona, UsuarioRol, Rol, Permiso]),
+    TypeOrmModule.forFeature([Usuario, Persona, UsuarioRol, Rol, Permiso, Estudiante]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     ThrottlerModule.forRootAsync({
       inject: [AlmacenamientoThrottlerRedis],
